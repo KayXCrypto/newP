@@ -1,97 +1,317 @@
-Bạn cần thay đổi phần kiểm tra ISMS như sau:
 
-1. **ISMS Status:** Kiểm tra tiến trình `SvcCompareVer.exe` bằng `tasklist`.
-   - Nếu tìm thấy tiến trình → `RUNNING`.
-   - Nếu không tìm thấy → `NOT RUNNING`.
-2. **ISMS Version:** Lấy phiên bản từ thông tin phần mềm trong Registry (`DisplayVersion`).
-3. Thêm hai cột `ismsstatus` và `ismsversion` vào Excel.
+import os
+import logging
+from datetime import datetime
 
-### **1. Thay thế phần SOFTWARE VERSION**
+import psycopg2
+from psycopg2 import sql
+from openpyxl import load_workbook
 
-```
-# =========================================
-# SOFTWARE VERSION
-# =========================================
 
-$RegPaths = @(
-    "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
-    "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*",
-    "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*"
+# ==========================================
+# CONFIGURATION
+# ==========================================
+
+EXCEL_FILE = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "IT_Inventory.xlsx"
 )
 
-$Apps = foreach ($Path in $RegPaths) {
-    Get-ItemProperty $Path | Where-Object { $_.DisplayName }
+DB_CONFIG = {
+    "host": "10.69.20.168",
+    "port": 5440,
+    "database": "WVNISMSP",
+    "user": "isms",
+    "password": "WVN!ismsprd2501",
+    "connect_timeout": 10
 }
 
-$ApexApp = $Apps |
-    Where-Object { $_.DisplayName -match "Apex One|OfficeScan" } |
-    Select-Object -First 1
+TABLE_SCHEMA = "isms"
+TABLE_NAME = "computerinfooffline"
 
-$ISMSApp = $Apps |
-    Where-Object { $_.DisplayName -match "ISMS" } |
-    Select-Object -First 1
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s"
+)
 
-$OFCVersion = if ($ApexApp) {
-    Get-Value $ApexApp.DisplayVersion
-} else {
-    "NotFound"
+
+# ==========================================
+# DATABASE COLUMNS
+# ==========================================
+
+DB_COLUMNS = [
+    "computername",
+    "ipaddress",
+    "osuserid",
+    "trndate",
+    "updatedate",
+    "domainname",
+    "osversion",
+    "ostype",
+    "cpu",
+    "memory",
+    "availablememory",
+    "hdddrivesname",
+    "hddsize",
+    "processcount",
+    "osinstalltime",
+    "osstarttime",
+    "mbinfo",
+    "powerstatus",
+    "batterystatus",
+    "ofcntrtscan",
+    "ofctmlisten",
+    "ofcversion",
+    "usbfile",
+    "computersn",
+    "osversionnum",
+    "totalcpu",
+    "appversion",
+    "sitename",
+    "wirelessname"
+]
+
+TIMESTAMP_COLUMNS = {
+    "trndate",
+    "updatedate"
 }
 
-$ISMSVersion = if ($ISMSApp) {
-    Get-Value $ISMSApp.DisplayVersion
-} else {
-    "NotFound"
-}
 
-# =========================================
-# ISMS STATUS
-# =========================================
+# ==========================================
+# HELPER FUNCTIONS
+# ==========================================
 
-$ISMSProcess = tasklist.exe /FI "IMAGENAME eq SvcCompareVer.exe" /NH 2>$null
+def convert_value(column, value):
 
-$ISMSStatus = if ($ISMSProcess -match "SvcCompareVer\.exe") {
-    "RUNNING"
-} else {
-    "NOT RUNNING"
-}
-```
+    if value is None or value == "":
+        return None
 
-### **2. Thêm hai cột vào CREATE DATA ROW**
+    if column in TIMESTAMP_COLUMNS:
 
-Trong `$Row`, thêm:
+        if isinstance(value, datetime):
+            return value
 
-```
-ismsstatus       = Get-Value $ISMSStatus
-ismsversion      = Get-Value $ISMSVersion
-```
+        if isinstance(value, str):
+            return datetime.strptime(
+                value,
+                "%Y-%m-%d %H:%M:%S"
+            )
 
-Ví dụ đặt ngay sau `appversion`:
+    return str(value).strip()
 
-```
-appversion       = Get-Value $AppVersion
-ismsstatus       = Get-Value $ISMSStatus
-ismsversion      = Get-Value $ISMSVersion
-sitename         = $SiteName
-```
 
-### **3. Lưu ý quan trọng về Excel**
+def get_column_map(sheet):
 
-Script hiện tại sử dụng:
+    headers = {}
 
-```
-$Headers = @($Row.Keys)
-```
+    for col in range(1, sheet.max_column + 1):
 
-Nếu tạo file Excel mới, hai cột sẽ tự động được thêm.
+        value = sheet.cell(1, col).value
 
-**Nếu file&#x20;**`IT_Inventory.xlsx`**&#x20;đã tồn tại:** Script chỉ append dữ liệu, không tự thêm header mới. Bạn cần bổ sung thủ công hai cột `ismsstatus`, `ismsversion` vào cuối header Excel hiện tại, đúng thứ tự tương ứng với `$Row`.
+        if value:
+            headers[str(value).strip()] = col
 
-Kết quả mẫu
+    return headers
 
-| ismsstatus  | ismsversion |
-| ----------- | ----------- |
-| RUNNING     | 3.2.1       |
-| NOT RUNNING | 3.2.1       |
-| NOT RUNNING | NotFound    |
 
-*Lưu ý:* `tasklist` chỉ xác nhận tiến trình đang chạy, không xác nhận ISMS hoạt động đầy đủ. Phiên bản được lấy từ Registry, không phụ thuộc vào trạng thái tiến trình.
+# ==========================================
+# CONNECT POSTGRESQL
+# ==========================================
+
+def connect_db():
+
+    return psycopg2.connect(**DB_CONFIG)
+
+
+# ==========================================
+# INSERT DATA
+# ==========================================
+
+def insert_data(cursor, row_data):
+
+    columns = [
+        sql.Identifier(column)
+        for column in DB_COLUMNS
+    ]
+
+    placeholders = [
+        sql.Placeholder()
+        for _ in DB_COLUMNS
+    ]
+
+    query = sql.SQL(
+        """
+        INSERT INTO {}.{} ({})
+        VALUES ({})
+        """
+    ).format(
+        sql.Identifier(TABLE_SCHEMA),
+        sql.Identifier(TABLE_NAME),
+        sql.SQL(", ").join(columns),
+        sql.SQL(", ").join(placeholders)
+    )
+
+    values = [
+        row_data.get(column)
+        for column in DB_COLUMNS
+    ]
+
+    cursor.execute(query, values)
+
+
+# ==========================================
+# MAIN PROCESS
+# ==========================================
+
+def main():
+
+    if not os.path.exists(EXCEL_FILE):
+        raise FileNotFoundError(EXCEL_FILE)
+
+    logging.info("Opening Excel: %s", EXCEL_FILE)
+
+    workbook = load_workbook(EXCEL_FILE)
+
+    sheet = workbook["ComputerInfo"]
+
+    headers = get_column_map(sheet)
+
+    required_headers = DB_COLUMNS + [
+        "SyncStatus",
+        "SyncTime",
+        "SyncError"
+    ]
+
+    missing = [
+        name for name in required_headers
+        if name not in headers
+    ]
+
+    if missing:
+        raise ValueError(
+            f"Missing Excel columns: {missing}"
+        )
+
+    # Connect PostgreSQL
+
+    conn = connect_db()
+
+    success = 0
+    failed = 0
+    skipped = 0
+
+    try:
+
+        cursor = conn.cursor()
+
+        for row_number in range(2, sheet.max_row + 1):
+
+            status_cell = sheet.cell(
+                row_number,
+                headers["SyncStatus"]
+            )
+
+            status = str(
+                status_cell.value or ""
+            ).strip().upper()
+
+            # Only process PENDING rows
+
+            if status != "PENDING":
+                skipped += 1
+                continue
+
+            row_data = {}
+
+            for column in DB_COLUMNS:
+
+                cell_value = sheet.cell(
+                    row_number,
+                    headers[column]
+                ).value
+
+                row_data[column] = convert_value(
+                    column,
+                    cell_value
+                )
+
+            # IP address is NOT NULL in PostgreSQL
+
+            if not row_data["ipaddress"]:
+                row_data["ipaddress"] = "0.0.0.0"
+
+            try:
+
+                insert_data(cursor, row_data)
+
+                conn.commit()
+
+                status_cell.value = "SYNCED"
+
+                sheet.cell(
+                    row_number,
+                    headers["SyncTime"]
+                ).value = datetime.now()
+
+                sheet.cell(
+                    row_number,
+                    headers["SyncError"]
+                ).value = None
+
+                success += 1
+
+                logging.info(
+                    "Row %s inserted: %s",
+                    row_number,
+                    row_data["computername"]
+                )
+
+            except Exception as error:
+
+                conn.rollback()
+
+                status_cell.value = "ERROR"
+
+                sheet.cell(
+                    row_number,
+                    headers["SyncTime"]
+                ).value = datetime.now()
+
+                sheet.cell(
+                    row_number,
+                    headers["SyncError"]
+                ).value = str(error)[:1000]
+
+                failed += 1
+
+                logging.exception(
+                    "Failed row %s",
+                    row_number
+                )
+
+            # Save Excel after every processed row
+
+            workbook.save(EXCEL_FILE)
+
+        cursor.close()
+
+    finally:
+
+        conn.close()
+        workbook.close()
+
+    logging.info("==============================")
+    logging.info("SYNC COMPLETED")
+    logging.info("SUCCESS : %s", success)
+    logging.info("FAILED  : %s", failed)
+    logging.info("SKIPPED : %s", skipped)
+    logging.info("==============================")
+
+
+if __name__ == "__main__":
+
+    try:
+        main()
+
+    except Exception as error:
+        logging.exception("SYNC PROCESS ERROR")
