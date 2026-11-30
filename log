@@ -1,6 +1,7 @@
 
 import os
 import logging
+import shutil
 from datetime import datetime
 
 import psycopg2
@@ -12,22 +13,25 @@ from openpyxl import load_workbook
 # CONFIGURATION
 # ==========================================
 
-EXCEL_FILE = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)),
-    "IT_Inventory.xlsx"
-)
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+EXCEL_FILE = os.path.join(BASE_DIR, "IT_Inventory.xlsx")
+
+LOG_DIR = os.path.join(BASE_DIR, "logs")
 
 DB_CONFIG = {
     "host": "10.69.20.168",
     "port": 5440,
     "database": "WVNISMSP",
     "user": "isms",
-    "password": "WVN!ismsprd2501",
+    "password": "YOUR_DATABASE_PASSWORD",
     "connect_timeout": 10
 }
 
 TABLE_SCHEMA = "isms"
 TABLE_NAME = "computerinfooffline"
+
+os.makedirs(LOG_DIR, exist_ok=True)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -67,13 +71,17 @@ DB_COLUMNS = [
     "osversionnum",
     "totalcpu",
     "appversion",
+    "ismsstatus",
+    "ismsversion",
+    "insertdate",
     "sitename",
     "wirelessname"
 ]
 
 TIMESTAMP_COLUMNS = {
     "trndate",
-    "updatedate"
+    "updatedate",
+    "insertdate"
 }
 
 
@@ -93,7 +101,7 @@ def convert_value(column, value):
 
         if isinstance(value, str):
             return datetime.strptime(
-                value,
+                value.strip(),
                 "%Y-%m-%d %H:%M:%S"
             )
 
@@ -109,7 +117,7 @@ def get_column_map(sheet):
         value = sheet.cell(1, col).value
 
         if value:
-            headers[str(value).strip()] = col
+            headers[str(value).strip().lower()] = col
 
     return headers
 
@@ -139,12 +147,10 @@ def insert_data(cursor, row_data):
         for _ in DB_COLUMNS
     ]
 
-    query = sql.SQL(
-        """
+    query = sql.SQL("""
         INSERT INTO {}.{} ({})
         VALUES ({})
-        """
-    ).format(
+    """).format(
         sql.Identifier(TABLE_SCHEMA),
         sql.Identifier(TABLE_NAME),
         sql.SQL(", ").join(columns),
@@ -157,6 +163,36 @@ def insert_data(cursor, row_data):
     ]
 
     cursor.execute(query, values)
+
+
+# ==========================================
+# ARCHIVE EXCEL FILE
+# ==========================================
+
+def archive_excel():
+
+    timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
+
+    filename = f"IT_inventory_{timestamp}.xlsx"
+
+    destination = os.path.join(LOG_DIR, filename)
+
+    # Avoid overwriting an existing file
+    counter = 1
+
+    while os.path.exists(destination):
+
+        filename = f"IT_inventory_{timestamp}_{counter}.xlsx"
+
+        destination = os.path.join(LOG_DIR, filename)
+
+        counter += 1
+
+    shutil.move(EXCEL_FILE, destination)
+
+    logging.info("Excel archived successfully: %s", destination)
+
+    return destination
 
 
 # ==========================================
@@ -176,10 +212,12 @@ def main():
 
     headers = get_column_map(sheet)
 
-    required_headers = DB_COLUMNS + [
-        "SyncStatus",
-        "SyncTime",
-        "SyncError"
+    required_headers = [
+        column.lower() for column in DB_COLUMNS
+    ] + [
+        "syncstatus",
+        "synctime",
+        "syncerror"
     ]
 
     missing = [
@@ -188,36 +226,59 @@ def main():
     ]
 
     if missing:
+
+        workbook.close()
+
         raise ValueError(
             f"Missing Excel columns: {missing}"
         )
 
-    # Connect PostgreSQL
-
-    conn = connect_db()
+    conn = None
 
     success = 0
     failed = 0
     skipped = 0
 
+    pending_count = 0
+    archive_allowed = False
+
     try:
 
+        conn = connect_db()
+
         cursor = conn.cursor()
+
+        # Count PENDING rows
+
+        for row_number in range(2, sheet.max_row + 1):
+
+            status = str(
+                sheet.cell(
+                    row_number,
+                    headers["syncstatus"]
+                ).value or ""
+            ).strip().upper()
+
+            if status == "PENDING":
+                pending_count += 1
+
+        logging.info("PENDING rows: %s", pending_count)
+
+        # Process rows
 
         for row_number in range(2, sheet.max_row + 1):
 
             status_cell = sheet.cell(
                 row_number,
-                headers["SyncStatus"]
+                headers["syncstatus"]
             )
 
             status = str(
                 status_cell.value or ""
             ).strip().upper()
 
-            # Only process PENDING rows
-
             if status != "PENDING":
+
                 skipped += 1
                 continue
 
@@ -235,7 +296,7 @@ def main():
                     cell_value
                 )
 
-            # IP address is NOT NULL in PostgreSQL
+            # IP address is NOT NULL
 
             if not row_data["ipaddress"]:
                 row_data["ipaddress"] = "0.0.0.0"
@@ -250,18 +311,18 @@ def main():
 
                 sheet.cell(
                     row_number,
-                    headers["SyncTime"]
+                    headers["synctime"]
                 ).value = datetime.now()
 
                 sheet.cell(
                     row_number,
-                    headers["SyncError"]
+                    headers["syncerror"]
                 ).value = None
 
                 success += 1
 
                 logging.info(
-                    "Row %s inserted: %s",
+                    "SUCCESS - Row %s - Computer: %s",
                     row_number,
                     row_data["computername"]
                 )
@@ -274,44 +335,96 @@ def main():
 
                 sheet.cell(
                     row_number,
-                    headers["SyncTime"]
+                    headers["synctime"]
                 ).value = datetime.now()
 
                 sheet.cell(
                     row_number,
-                    headers["SyncError"]
+                    headers["syncerror"]
                 ).value = str(error)[:1000]
 
                 failed += 1
 
                 logging.exception(
-                    "Failed row %s",
+                    "FAILED - Row %s",
                     row_number
                 )
 
-            # Save Excel after every processed row
+            # Save Excel after each processed row
 
             workbook.save(EXCEL_FILE)
 
         cursor.close()
 
+        # Check remaining ERROR / PENDING rows
+
+        unresolved = 0
+
+        for row_number in range(2, sheet.max_row + 1):
+
+            current_status = str(
+                sheet.cell(
+                    row_number,
+                    headers["syncstatus"]
+                ).value or ""
+            ).strip().upper()
+
+            if current_status in ("PENDING", "ERROR"):
+                unresolved += 1
+
+        # Archive only when all rows are synchronized
+
+        if (
+            pending_count > 0
+            and success == pending_count
+            and failed == 0
+            and unresolved == 0
+        ):
+            archive_allowed = True
+
+        logging.info("==============================")
+        logging.info("SYNC COMPLETED")
+        logging.info("SUCCESS : %s", success)
+        logging.info("FAILED  : %s", failed)
+        logging.info("SKIPPED : %s", skipped)
+        logging.info("==============================")
+
     finally:
 
-        conn.close()
+        if conn:
+            conn.close()
+
         workbook.close()
 
-    logging.info("==============================")
-    logging.info("SYNC COMPLETED")
-    logging.info("SUCCESS : %s", success)
-    logging.info("FAILED  : %s", failed)
-    logging.info("SKIPPED : %s", skipped)
-    logging.info("==============================")
+    # Move Excel after closing workbook
 
+    if archive_allowed:
+
+        archive_excel()
+
+    else:
+
+        logging.warning(
+            "Excel was NOT archived. "
+            "Pending or error records may remain."
+        )
+
+        logging.info(
+            "Original Excel retained: %s",
+            EXCEL_FILE
+        )
+
+
+# ==========================================
+# RUN
+# ==========================================
 
 if __name__ == "__main__":
 
     try:
+
         main()
 
-    except Exception as error:
+    except Exception:
+
         logging.exception("SYNC PROCESS ERROR")
