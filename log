@@ -1,165 +1,14 @@
+Bạn cần thay đổi phần kiểm tra ISMS như sau:
 
-$ErrorActionPreference = "SilentlyContinue"
+1. **ISMS Status:** Kiểm tra tiến trình `SvcCompareVer.exe` bằng `tasklist`.
+   - Nếu tìm thấy tiến trình → `RUNNING`.
+   - Nếu không tìm thấy → `NOT RUNNING`.
+2. **ISMS Version:** Lấy phiên bản từ thông tin phần mềm trong Registry (`DisplayVersion`).
+3. Thêm hai cột `ismsstatus` và `ismsversion` vào Excel.
 
-# =========================================
-# CONFIGURATION
-# =========================================
+### **1. Thay thế phần SOFTWARE VERSION**
 
-$ExcelFile = "$PSScriptRoot\IT_Inventory.xlsx"
-$Computer = $env:COMPUTERNAME
-$Now = Get-Date
-
-# Site name: sua theo nha may
-$SiteName = "SITE001"
-
-# =========================================
-# FUNCTIONS
-# =========================================
-
-function Get-Value($Value, $Default = "N/A") {
-    if ($null -eq $Value -or "$Value".Trim() -eq "") {
-        return $Default
-    }
-    return "$Value".Trim()
-}
-
-function Get-GB($Bytes) {
-    if (!$Bytes) { return "0" }
-    return [math]::Round($Bytes / 1GB, 2).ToString()
-}
-
-# =========================================
-# BASIC INFORMATION
-# =========================================
-
-$OS = Get-CimInstance Win32_OperatingSystem
-$CS = Get-CimInstance Win32_ComputerSystem
-$BIOS = Get-CimInstance Win32_BIOS
-$CPU = Get-CimInstance Win32_Processor
-$Board = Get-CimInstance Win32_BaseBoard
-$Battery = Get-CimInstance Win32_Battery
-$Power = Get-CimInstance Win32_PowerSupply
-
-$User = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-$Domain = $CS.Domain
-
-# =========================================
-# IP ADDRESS
-# =========================================
-
-$IP = Get-NetIPAddress -AddressFamily IPv4 |
-    Where-Object {
-        $_.IPAddress -notmatch "^169\.254\." -and
-        $_.IPAddress -ne "127.0.0.1" -and
-        $_.InterfaceAlias -notmatch "Loopback"
-    } |
-    Select-Object -First 1 -ExpandProperty IPAddress
-
-if (!$IP) { $IP = "0.0.0.0" }
-
-# =========================================
-# OS INFORMATION
-# =========================================
-
-$OSVersion = $OS.Caption
-$OSType = $OS.OSArchitecture
-$OSVersionNum = $OS.BuildNumber
-
-$OSInstallTime = ""
-$OSStartTime = ""
-
-try {
-    $OSInstallTime = ([Management.ManagementDateTimeConverter]::ToDateTime(
-        $OS.InstallDate
-    )).ToString("yyyy-MM-dd HH:mm:ss")
-
-    $OSStartTime = ([Management.ManagementDateTimeConverter]::ToDateTime(
-        $OS.LastBootUpTime
-    )).ToString("yyyy-MM-dd HH:mm:ss")
-}
-catch {}
-
-# =========================================
-# CPU
-# =========================================
-
-$CPUName = ($CPU | ForEach-Object {
-    $_.Name.Trim()
-}) -join "; "
-
-$TotalCPU = ($CPU | Measure-Object NumberOfLogicalProcessors -Sum).Sum
-$ProcessCount = (Get-Process).Count
-
-# =========================================
-# MEMORY
-# =========================================
-
-$TotalMemory = Get-GB $CS.TotalPhysicalMemory
-$AvailableMemory = Get-GB ($OS.FreePhysicalMemory * 1KB)
-
-# =========================================
-# HDD INFORMATION
-# =========================================
-
-$Disks = Get-CimInstance Win32_DiskDrive |
-    Where-Object { $_.InterfaceType -ne "USB" }
-
-$HDDNames = ($Disks | ForEach-Object {
-    $_.Model.Trim()
-}) -join "; "
-
-$HDDSize = ($Disks | ForEach-Object {
-    Get-GB $_.Size
-}) -join "; "
-
-# =========================================
-# MOTHERBOARD
-# =========================================
-
-$MBInfo = "$($Board.Manufacturer) $($Board.Product) SN:$($Board.SerialNumber)"
-
-# =========================================
-# POWER / BATTERY
-# =========================================
-
-$PowerStatus = if ($Battery.Count -gt 0) {
-    "Battery"
-} else {
-    "AC"
-}
-
-$BatteryStatus = if ($Battery.Count -gt 0) {
-    "$($Battery.EstimatedChargeRemaining)%"
-} else {
-    "No Battery"
-}
-
-# =========================================
-# APEX ONE SERVICES
-# =========================================
-
-$TrendServices = Get-Service
-
-$NTService = $TrendServices |
-    Where-Object { $_.Name -eq "ntrtscan" } |
-    Select-Object -First 1
-
-$TMService = $TrendServices |
-    Where-Object { $_.Name -eq "tmlisten" } |
-    Select-Object -First 1
-
-$OFcntRscan = if ($NTService) {
-    $NTService.Status.ToString()
-} else {
-    "NotFound"
-}
-
-$OFCTMListen = if ($TMService) {
-    $TMService.Status.ToString()
-} else {
-    "NotFound"
-}
-
+```
 # =========================================
 # SOFTWARE VERSION
 # =========================================
@@ -188,154 +37,61 @@ $OFCVersion = if ($ApexApp) {
     "NotFound"
 }
 
-$AppVersion = if ($ISMSApp) {
+$ISMSVersion = if ($ISMSApp) {
     Get-Value $ISMSApp.DisplayVersion
 } else {
     "NotFound"
 }
 
 # =========================================
-# USB
+# ISMS STATUS
 # =========================================
 
-$USBStorage = @(Get-CimInstance Win32_DiskDrive |
-    Where-Object { $_.InterfaceType -eq "USB" })
+$ISMSProcess = tasklist.exe /FI "IMAGENAME eq SvcCompareVer.exe" /NH 2>$null
 
-$USBFile = if ($USBStorage.Count -gt 0) {
-    "YES"
+$ISMSStatus = if ($ISMSProcess -match "SvcCompareVer\.exe") {
+    "RUNNING"
 } else {
-    "NO"
+    "NOT RUNNING"
 }
+```
 
-# =========================================
-# NETWORK WLAN
-# =========================================
+### **2. Thêm hai cột vào CREATE DATA ROW**
 
-$Wireless = Get-NetAdapter |
-    Where-Object {
-        $_.Name -match "Wi-Fi|Wireless|WLAN" -or
-        $_.InterfaceDescription -match "Wireless|Wi-Fi|802.11"
-    }
+Trong `$Row`, thêm:
 
-$WirelessInfo = ($Wireless | ForEach-Object {
-    "$($_.Name):$($_.MacAddress)"
-}) -join "; "
+```
+ismsstatus       = Get-Value $ISMSStatus
+ismsversion      = Get-Value $ISMSVersion
+```
 
-# =========================================
-# CREATE DATA ROW
-# =========================================
+Ví dụ đặt ngay sau `appversion`:
 
-$Row = [ordered]@{
-    computername     = Get-Value $Computer
-    ipaddress        = Get-Value $IP "0.0.0.0"
-    osuserid         = Get-Value $User
-    trndate          = $Now.ToString("yyyy-MM-dd HH:mm:ss")
-    updatedate       = $Now.ToString("yyyy-MM-dd HH:mm:ss")
-    domainname       = Get-Value $Domain
-    osversion        = Get-Value $OSVersion
-    ostype           = Get-Value $OSType
-    cpu              = Get-Value $CPUName
-    memory           = Get-Value $TotalMemory
-    availablememory  = Get-Value $AvailableMemory
-    hdddrivesname    = Get-Value $HDDNames
-    hddsize          = Get-Value $HDDSize
-    processcount     = "$ProcessCount"
-    osinstalltime    = Get-Value $OSInstallTime
-    osstarttime      = Get-Value $OSStartTime
-    mbinfo           = Get-Value $MBInfo
-    powerstatus      = Get-Value $PowerStatus
-    batterystatus    = Get-Value $BatteryStatus
-    ofcntrtscan      = Get-Value $OFcntRscan
-    ofctmlisten      = Get-Value $OFCTMListen
-    ofcversion       = Get-Value $OFCVersion
-    usbfile          = Get-Value $USBFile
-    computersn       = Get-Value $BIOS.SerialNumber
-    osversionnum     = Get-Value $OSVersionNum
-    totalcpu         = "$TotalCPU"
-    appversion       = Get-Value $AppVersion
-    sitename         = $SiteName
-    wirelessname     = Get-Value $WirelessInfo
-    SyncStatus       = "PENDING"
-    SyncTime         = ""
-    SyncError        = ""
-}
+```
+appversion       = Get-Value $AppVersion
+ismsstatus       = Get-Value $ISMSStatus
+ismsversion      = Get-Value $ISMSVersion
+sitename         = $SiteName
+```
 
-# =========================================
-# EXCEL APPEND
-# Requires Microsoft Excel
-# =========================================
+### **3. Lưu ý quan trọng về Excel**
 
-$Excel = $null
-$Workbook = $null
-$Sheet = $null
+Script hiện tại sử dụng:
 
-try {
-    $Excel = New-Object -ComObject Excel.Application
-    $Excel.Visible = $false
-    $Excel.DisplayAlerts = $false
+```
+$Headers = @($Row.Keys)
+```
 
-    if (Test-Path $ExcelFile) {
-        $Workbook = $Excel.Workbooks.Open($ExcelFile)
-        $Sheet = $Workbook.Worksheets.Item(1)
-    }
-    else {
-        $Workbook = $Excel.Workbooks.Add()
-        $Sheet = $Workbook.Worksheets.Item(1)
-        $Sheet.Name = "ComputerInfo"
+Nếu tạo file Excel mới, hai cột sẽ tự động được thêm.
 
-        $Headers = @($Row.Keys)
+**Nếu file&#x20;**`IT_Inventory.xlsx`**&#x20;đã tồn tại:** Script chỉ append dữ liệu, không tự thêm header mới. Bạn cần bổ sung thủ công hai cột `ismsstatus`, `ismsversion` vào cuối header Excel hiện tại, đúng thứ tự tương ứng với `$Row`.
 
-        for ($i = 0; $i -lt $Headers.Count; $i++) {
-            $Sheet.Cells.Item(1, $i + 1) = $Headers[$i]
-        }
+Kết quả mẫu
 
-        $Sheet.Range("A1:AF1").Font.Bold = $true
-    }
+| ismsstatus  | ismsversion |
+| ----------- | ----------- |
+| RUNNING     | 3.2.1       |
+| NOT RUNNING | 3.2.1       |
+| NOT RUNNING | NotFound    |
 
-    $LastRow = $Sheet.Cells.Item(
-        $Sheet.Rows.Count, 1
-    ).End(-4162).Row
-
-    $NewRow = $LastRow + 1
-
-    $Values = @($Row.Values)
-
-    for ($i = 0; $i -lt $Values.Count; $i++) {
-        $Sheet.Cells.Item($NewRow, $i + 1) = "$($Values[$i])"
-    }
-
-    $Sheet.Columns.AutoFit() | Out-Null
-
-    if (Test-Path $ExcelFile){
-        $Workbook.Save()
-    }
-    else{
-        $Workbook.SaveAs($ExcelFile,51)
-    }
-
-    Write-Host "SUCCESS: Data appended to Excel" -ForegroundColor Green
-    Write-Host $ExcelFile
-
-}
-catch {
-    Write-Host "Excel Error: $_" -ForegroundColor Red
-}
-finally {
-    if ($Workbook) { $Workbook.Close($true) }
-    if ($Excel) { $Excel.Quit() }
-
-    if ($Sheet) {
-        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($Sheet)
-    }
-    if ($Workbook) {
-        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($Workbook)
-    }
-    if ($Excel) {
-        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($Excel)
-    }
-
-    [GC]::Collect()
-    [GC]::WaitForPendingFinalizers()
-}
-
-Write-Host "Inventory completed!"
+*Lưu ý:* `tasklist` chỉ xác nhận tiến trình đang chạy, không xác nhận ISMS hoạt động đầy đủ. Phiên bản được lấy từ Registry, không phụ thuộc vào trạng thái tiến trình.
