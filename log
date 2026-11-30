@@ -1,430 +1,79 @@
+Mình đề xuất xây dựng giao diện desktop bằng Python Tkinter, chạy trực tiếp trên Windows, không cần triển khai web server.
 
-import os
-import logging
-import shutil
-from datetime import datetime
-
-import psycopg2
-from psycopg2 import sql
-from openpyxl import load_workbook
-
-
-# ==========================================
-# CONFIGURATION
-# ==========================================
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-
-EXCEL_FILE = os.path.join(BASE_DIR, "IT_Inventory.xlsx")
-
-LOG_DIR = os.path.join(BASE_DIR, "logs")
-
-DB_CONFIG = {
-    "host": "10.69.20.168",
-    "port": 5440,
-    "database": "WVNISMSP",
-    "user": "isms",
-    "password": "YOUR_DATABASE_PASSWORD",
-    "connect_timeout": 10
-}
+Giao diện sẽ có:
+- Nút INSERT DATA để bắt đầu đồng bộ Excel lên PostgreSQL.
+- Hiển thị log trực tiếp: SUCCESS, ERROR, WARNING.
+- Thống kê số dòng thành công, thất bại, đang chờ.
+- Hiển thị trạng thái kết nối PostgreSQL.
+- Khi đồng bộ hoàn tất và tất cả bản ghi thành công, tự động chuyển Excel vào thư mục logs như quy trình trước.
+- Không cho phép nhấn Insert nhiều lần khi tiến trình đang chạy.
+1. Giao diện đề xuất
+IT INVENTORY SYNC
 
-TABLE_SCHEMA = "isms"
-TABLE_NAME = "computerinfooffline"
+Ready
 
-os.makedirs(LOG_DIR, exist_ok=True)
+PostgreSQL · WVNISMSP · Computer Inventory
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(message)s"
-)
+120
+Success
 
+2
+Failed
 
-# ==========================================
-# DATABASE COLUMNS
-# ==========================================
+15
+Pending
 
-DB_COLUMNS = [
-    "computername",
-    "ipaddress",
-    "osuserid",
-    "trndate",
-    "updatedate",
-    "domainname",
-    "osversion",
-    "ostype",
-    "cpu",
-    "memory",
-    "availablememory",
-    "hdddrivesname",
-    "hddsize",
-    "processcount",
-    "osinstalltime",
-    "osstarttime",
-    "mbinfo",
-    "powerstatus",
-    "batterystatus",
-    "ofcntrtscan",
-    "ofctmlisten",
-    "ofcversion",
-    "usbfile",
-    "computersn",
-    "osversionnum",
-    "totalcpu",
-    "appversion",
-    "ismsstatus",
-    "ismsversion",
-    "insertdate",
-    "sitename",
-    "wirelessname"
-]
 
-TIMESTAMP_COLUMNS = {
-    "trndate",
-    "updatedate",
-    "insertdate"
-}
+Sync Progress
 
 
-# ==========================================
-# HELPER FUNCTIONS
-# ==========================================
+87% completed
+ INSERT DATAExecution Log
+Example
 
-def convert_value(column, value):
+13:45:01 [INFO] Connecting PostgreSQL...
 
-    if value is None or value == "":
-        return None
+13:45:02 [SUCCESS] Database connected
 
-    if column in TIMESTAMP_COLUMNS:
+13:45:03 [SUCCESS] PC-001 inserted
 
-        if isinstance(value, datetime):
-            return value
+13:45:04 [ERROR] PC-002 insert failed
 
-        if isinstance(value, str):
-            return datetime.strptime(
-                value.strip(),
-                "%Y-%m-%d %H:%M:%S"
-            )
+13:45:05 [INFO] Processing PC-003...
 
-    return str(value).strip()
+Excel: IT_Inventory.xlsxArchive: logs/
 
+Đây là bản mô phỏng bố cục giao diện, không phải dữ liệu đồng bộ thực tế.2. Python Tkinter – Full source code
+Mình thiết kế theo hướng tách riêng giao diện và xử lý database:
+- Main Thread: hiển thị UI.
+- Worker Thread: thực hiện PostgreSQL INSERT.
+- Queue: truyền log từ Worker về UI, tránh treo giao diện.
+- Logging: hiển thị log theo thời gian thực.
+import osimport shutilimport queueimport threadingimport loggingimport tkinter as tkfrom tkinter import ttk, messageboxfrom datetime import datetimeimport psycopg2from psycopg2 import sqlfrom openpyxl import load_workbook# ==========================================# CONFIGURATION# ==========================================BASE_DIR = os.path.dirname(os.path.abspath(__file__))EXCEL_FILE = os.path.join(BASE_DIR, "IT_Inventory.xlsx")LOG_DIR = os.path.join(BASE_DIR, "logs")DB_CONFIG = {    "host": "10.69.20.168",    "port": 5440,    "database": "WVNISMSP",    "user": "isms",    "password": os.getenv("ISMS_DB_PASSWORD", ""),    "connect_timeout": 10}TABLE_SCHEMA = "isms"TABLE_NAME = "computerinfooffline"
 
-def get_column_map(sheet):
 
-    headers = {}
 
-    for col in range(1, sheet.max_column + 1):
+3. Cài đặt và chạy
+Cài thư viện:
+pip install psycopg2-binary openpyxl
 
-        value = sheet.cell(1, col).value
 
-        if value:
-            headers[str(value).strip().lower()] = col
+Đặt mật khẩu PostgreSQL vào biến môi trường Windows trước khi chạy:
+$env:ISMS_DB_PASSWORD = "YOUR_DATABASE_PASSWORD"
+python sync_inventory_gui.py
 
-    return headers
 
+4. Các chức năng đã có
+Chức năng	Trạng thái
+INSERT DATA button	Có
+Real-time execution log	Có
+Success / Failed / Pending	Có
+Progress bar	Có
+Chạy background thread	Có
+Tự động archive Excel	Có
+Retry khi insert lỗi	Có
+Chống bấm Insert nhiều lần	Có
 
-# ==========================================
-# CONNECT POSTGRESQL
-# ==========================================
+Lưu ý quan trọng: Code trên vẫn sử dụng cơ chế commit từng dòng như script ban đầu. Nếu chương trình bị tắt đột ngột sau khi PostgreSQL commit nhưng trước khi Excel lưu trạng thái SYNCED, có nguy cơ insert trùng. Nên bổ sung khóa chống trùng ở PostgreSQL trước khi đưa vào chạy production. Ngoài ra, hãy đổi mật khẩu DB đã chia sẻ trước đó và sử dụng biến môi trường như trên.
 
-def connect_db():
-
-    return psycopg2.connect(**DB_CONFIG)
-
-
-# ==========================================
-# INSERT DATA
-# ==========================================
-
-def insert_data(cursor, row_data):
-
-    columns = [
-        sql.Identifier(column)
-        for column in DB_COLUMNS
-    ]
-
-    placeholders = [
-        sql.Placeholder()
-        for _ in DB_COLUMNS
-    ]
-
-    query = sql.SQL("""
-        INSERT INTO {}.{} ({})
-        VALUES ({})
-    """).format(
-        sql.Identifier(TABLE_SCHEMA),
-        sql.Identifier(TABLE_NAME),
-        sql.SQL(", ").join(columns),
-        sql.SQL(", ").join(placeholders)
-    )
-
-    values = [
-        row_data.get(column)
-        for column in DB_COLUMNS
-    ]
-
-    cursor.execute(query, values)
-
-
-# ==========================================
-# ARCHIVE EXCEL FILE
-# ==========================================
-
-def archive_excel():
-
-    timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-
-    filename = f"IT_inventory_{timestamp}.xlsx"
-
-    destination = os.path.join(LOG_DIR, filename)
-
-    # Avoid overwriting an existing file
-    counter = 1
-
-    while os.path.exists(destination):
-
-        filename = f"IT_inventory_{timestamp}_{counter}.xlsx"
-
-        destination = os.path.join(LOG_DIR, filename)
-
-        counter += 1
-
-    shutil.move(EXCEL_FILE, destination)
-
-    logging.info("Excel archived successfully: %s", destination)
-
-    return destination
-
-
-# ==========================================
-# MAIN PROCESS
-# ==========================================
-
-def main():
-
-    if not os.path.exists(EXCEL_FILE):
-        raise FileNotFoundError(EXCEL_FILE)
-
-    logging.info("Opening Excel: %s", EXCEL_FILE)
-
-    workbook = load_workbook(EXCEL_FILE)
-
-    sheet = workbook["ComputerInfo"]
-
-    headers = get_column_map(sheet)
-
-    required_headers = [
-        column.lower() for column in DB_COLUMNS
-    ] + [
-        "syncstatus",
-        "synctime",
-        "syncerror"
-    ]
-
-    missing = [
-        name for name in required_headers
-        if name not in headers
-    ]
-
-    if missing:
-
-        workbook.close()
-
-        raise ValueError(
-            f"Missing Excel columns: {missing}"
-        )
-
-    conn = None
-
-    success = 0
-    failed = 0
-    skipped = 0
-
-    pending_count = 0
-    archive_allowed = False
-
-    try:
-
-        conn = connect_db()
-
-        cursor = conn.cursor()
-
-        # Count PENDING rows
-
-        for row_number in range(2, sheet.max_row + 1):
-
-            status = str(
-                sheet.cell(
-                    row_number,
-                    headers["syncstatus"]
-                ).value or ""
-            ).strip().upper()
-
-            if status == "PENDING":
-                pending_count += 1
-
-        logging.info("PENDING rows: %s", pending_count)
-
-        # Process rows
-
-        for row_number in range(2, sheet.max_row + 1):
-
-            status_cell = sheet.cell(
-                row_number,
-                headers["syncstatus"]
-            )
-
-            status = str(
-                status_cell.value or ""
-            ).strip().upper()
-
-            if status != "PENDING":
-
-                skipped += 1
-                continue
-
-            row_data = {}
-
-            for column in DB_COLUMNS:
-
-                cell_value = sheet.cell(
-                    row_number,
-                    headers[column]
-                ).value
-
-                row_data[column] = convert_value(
-                    column,
-                    cell_value
-                )
-
-            # IP address is NOT NULL
-
-            if not row_data["ipaddress"]:
-                row_data["ipaddress"] = "0.0.0.0"
-
-            try:
-
-                insert_data(cursor, row_data)
-
-                conn.commit()
-
-                status_cell.value = "SYNCED"
-
-                sheet.cell(
-                    row_number,
-                    headers["synctime"]
-                ).value = datetime.now()
-
-                sheet.cell(
-                    row_number,
-                    headers["syncerror"]
-                ).value = None
-
-                success += 1
-
-                logging.info(
-                    "SUCCESS - Row %s - Computer: %s",
-                    row_number,
-                    row_data["computername"]
-                )
-
-            except Exception as error:
-
-                conn.rollback()
-
-                status_cell.value = "ERROR"
-
-                sheet.cell(
-                    row_number,
-                    headers["synctime"]
-                ).value = datetime.now()
-
-                sheet.cell(
-                    row_number,
-                    headers["syncerror"]
-                ).value = str(error)[:1000]
-
-                failed += 1
-
-                logging.exception(
-                    "FAILED - Row %s",
-                    row_number
-                )
-
-            # Save Excel after each processed row
-
-            workbook.save(EXCEL_FILE)
-
-        cursor.close()
-
-        # Check remaining ERROR / PENDING rows
-
-        unresolved = 0
-
-        for row_number in range(2, sheet.max_row + 1):
-
-            current_status = str(
-                sheet.cell(
-                    row_number,
-                    headers["syncstatus"]
-                ).value or ""
-            ).strip().upper()
-
-            if current_status in ("PENDING", "ERROR"):
-                unresolved += 1
-
-        # Archive only when all rows are synchronized
-
-        if (
-            pending_count > 0
-            and success == pending_count
-            and failed == 0
-            and unresolved == 0
-        ):
-            archive_allowed = True
-
-        logging.info("==============================")
-        logging.info("SYNC COMPLETED")
-        logging.info("SUCCESS : %s", success)
-        logging.info("FAILED  : %s", failed)
-        logging.info("SKIPPED : %s", skipped)
-        logging.info("==============================")
-
-    finally:
-
-        if conn:
-            conn.close()
-
-        workbook.close()
-
-    # Move Excel after closing workbook
-
-    if archive_allowed:
-
-        archive_excel()
-
-    else:
-
-        logging.warning(
-            "Excel was NOT archived. "
-            "Pending or error records may remain."
-        )
-
-        logging.info(
-            "Original Excel retained: %s",
-            EXCEL_FILE
-        )
-
-
-# ==========================================
-# RUN
-# ==========================================
-
-if __name__ == "__main__":
-
-    try:
-
-        main()
-
-    except Exception:
-
-        logging.exception("SYNC PROCESS ERROR")
+Bạn có thể phát triển tiếp giao diện này thành một ứng dụng quản lý IT Inventory độc lập, đóng gói thành file .exe bằng PyInstaller.
