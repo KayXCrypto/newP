@@ -1,422 +1,341 @@
-import express from 'express';
-import cors from 'cors';
-import pkg from 'pg';
-import path from 'path';
-import crypto from 'crypto';
-import { fileURLToPath } from 'url';
-import fs from 'fs';
-import mqtt from 'mqtt';
-import layoutRouter from './layoutApi.js';
-import ldap from 'ldapjs';
 
-process.env.TZ = 'Asia/Ho_Chi_Minh';
+$ErrorActionPreference = "SilentlyContinue"
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const { Pool } = pkg;
+# =========================================
+# CONFIGURATION
+# =========================================
 
-// ===========================================================================
-// 1. LOGGER
-// ===========================================================================
-const ts = () => new Date().toLocaleString();
-const logger = {
-    info: (msg, data = '') => console.log(`[${ts()}] ℹ️ INFO: ${msg}`, data),
-    success: (msg, data = '') => console.log(`[${ts()}] ✅ SUCCESS: ${msg}`, data),
-    warn: (msg, data = '') => console.warn(`[${ts()}] ⚠️ WARN: ${msg}`, data),
-    error: (msg, err = '') => console.error(`[${ts()}] ❌ ERROR: ${msg}`, err)
-};
+$ExcelFile = "$PSScriptRoot\IT_Inventory.xlsx"
+$Computer = $env:COMPUTERNAME
+$Now = Get-Date
 
-// ===========================================================================
-// 2. CONFIG
-// ===========================================================================
-let config;
+# Site name: sua theo nha may
+$SiteName = "SITE001"
+
+# =========================================
+# FUNCTIONS
+# =========================================
+
+function Get-Value($Value, $Default = "N/A") {
+    if ($null -eq $Value -or "$Value".Trim() -eq "") {
+        return $Default
+    }
+    return "$Value".Trim()
+}
+
+function Get-GB($Bytes) {
+    if (!$Bytes) { return "0" }
+    return [math]::Round($Bytes / 1GB, 2).ToString()
+}
+
+# =========================================
+# BASIC INFORMATION
+# =========================================
+
+$OS = Get-CimInstance Win32_OperatingSystem
+$CS = Get-CimInstance Win32_ComputerSystem
+$BIOS = Get-CimInstance Win32_BIOS
+$CPU = Get-CimInstance Win32_Processor
+$Board = Get-CimInstance Win32_BaseBoard
+$Battery = Get-CimInstance Win32_Battery
+$Power = Get-CimInstance Win32_PowerSupply
+
+$User = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+$Domain = $CS.Domain
+
+# =========================================
+# IP ADDRESS
+# =========================================
+
+$IP = Get-NetIPAddress -AddressFamily IPv4 |
+    Where-Object {
+        $_.IPAddress -notmatch "^169\.254\." -and
+        $_.IPAddress -ne "127.0.0.1" -and
+        $_.InterfaceAlias -notmatch "Loopback"
+    } |
+    Select-Object -First 1 -ExpandProperty IPAddress
+
+if (!$IP) { $IP = "0.0.0.0" }
+
+# =========================================
+# OS INFORMATION
+# =========================================
+
+$OSVersion = $OS.Caption
+$OSType = $OS.OSArchitecture
+$OSVersionNum = $OS.BuildNumber
+
+$OSInstallTime = ""
+$OSStartTime = ""
+
 try {
-    config = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
-    logger.success('Loaded config.json');
-} catch (err) {
-    logger.error('Could not read config.json', err.message);
-    process.exit(1);
+    $OSInstallTime = ([Management.ManagementDateTimeConverter]::ToDateTime(
+        $OS.InstallDate
+    )).ToString("yyyy-MM-dd HH:mm:ss")
+
+    $OSStartTime = ([Management.ManagementDateTimeConverter]::ToDateTime(
+        $OS.LastBootUpTime
+    )).ToString("yyyy-MM-dd HH:mm:ss")
+}
+catch {}
+
+# =========================================
+# CPU
+# =========================================
+
+$CPUName = ($CPU | ForEach-Object {
+    $_.Name.Trim()
+}) -join "; "
+
+$TotalCPU = ($CPU | Measure-Object NumberOfLogicalProcessors -Sum).Sum
+$ProcessCount = (Get-Process).Count
+
+# =========================================
+# MEMORY
+# =========================================
+
+$TotalMemory = Get-GB $CS.TotalPhysicalMemory
+$AvailableMemory = Get-GB ($OS.FreePhysicalMemory * 1KB)
+
+# =========================================
+# HDD INFORMATION
+# =========================================
+
+$Disks = Get-CimInstance Win32_DiskDrive |
+    Where-Object { $_.InterfaceType -ne "USB" }
+
+$HDDNames = ($Disks | ForEach-Object {
+    $_.Model.Trim()
+}) -join "; "
+
+$HDDSize = ($Disks | ForEach-Object {
+    Get-GB $_.Size
+}) -join "; "
+
+# =========================================
+# MOTHERBOARD
+# =========================================
+
+$MBInfo = "$($Board.Manufacturer) $($Board.Product) SN:$($Board.SerialNumber)"
+
+# =========================================
+# POWER / BATTERY
+# =========================================
+
+$PowerStatus = if ($Battery.Count -gt 0) {
+    "Battery"
+} else {
+    "AC"
 }
 
-const Q = config.queries || {};
-const TOPIC = config.mqtt?.baseTopic || 'wvn/security';      // phải khớp với index.html
-const MQTT_URL = process.env.MQTT_URL || config.mqtt?.url || 'mqtt://localhost:1883';
-const SYNC_INTERVAL_MS = 30 * 1000;
-
-// Các thẻ trên dashboard lấy trực tiếp từ config.queries.dashboard (thêm thẻ mới chỉ cần sửa config).
-// Mỗi thẻ có thể có nhiều câu SQL, mỗi câu trả về cột "count":
-//   camera: abnormal (offline), normal, covered (bị che), rotated, black, white, exception ...
-const DASHBOARD_KEYS = Object.keys(Q.dashboard || {});
-
-// ---------------------------------------------------------------------------
-// Câu UPDATE ghi chú camera.
-//   - Ghi đè được bằng config.queries.update.exception / .camera_abnormal
-//   - Nếu config không có thì dùng câu mặc định bên dưới (giống bản server cũ)
-//   Tham số luôn theo thứ tự: $1 = remark, $2 = thời điểm cập nhật, $3 = nvr_ip, $4 = nvr_cameraid
-// ---------------------------------------------------------------------------
-const CAMERA_TABLE = 'itsec_camera_offline';
-
-const DEFAULT_EXCEPTION_SQL =
-    `UPDATE ${CAMERA_TABLE} SET excludecamera = $1, excludeupdatedate = $2 WHERE nvr_ip = $3 AND nvr_cameraid = $4`;
-
-// Camera bất thường: excludecreatedate chỉ ghi lần đầu (khi chưa có), các lần sau chỉ sửa remark
-const CAMERA_CHECK_SQL =
-    `SELECT excludecreatedate FROM ${CAMERA_TABLE} WHERE nvr_ip = $1 AND nvr_cameraid = $2`;
-const CAMERA_FIRST_SQL =
-    `UPDATE ${CAMERA_TABLE} SET excludecamera = $1, excludecreatedate = $2 WHERE nvr_ip = $3 AND nvr_cameraid = $4`;
-const CAMERA_NEXT_SQL =
-    `UPDATE ${CAMERA_TABLE} SET excludecamera = $1 WHERE nvr_ip = $2 AND nvr_cameraid = $3`;
-
-// Kiểm tra config lúc khởi động để phát hiện thiếu SQL sớm
-(function validateConfig() {
-    if (!config.db) logger.warn('config.db is missing');
-    if (!DASHBOARD_KEYS.length) logger.warn('config.queries.dashboard is empty');
-
-    const cam = Q.dashboard?.camera || {};
-    ['abnormal', 'normal', 'covered'].forEach(k => {
-        if (!cam[k]) logger.warn(`dashboard.camera.${k} is missing (số trên vòng tròn camera sẽ không có)`);
-    });
-    ['camera', 'camera_offline', 'camera_covered'].forEach(k => {
-        if (!Q.detail?.[k]) logger.warn(`detail.${k} is missing (nút lọc camera sẽ trả bảng trống)`);
-    });
-    if (!Q.update?.exception) logger.info('queries.update.exception not set -> dùng câu UPDATE mặc định');
-})();
-
-// ===========================================================================
-// 3. DATABASE
-// ===========================================================================
-const pool = new Pool({
-    ...config.db,
-    options: '-c timezone=Asia/Ho_Chi_Minh'
-});
-pool.on('error', err => logger.error('Unexpected PG pool error', err.message));
-
-// ---- LDAP ----
-function authenticateLDAP(username, password) {
-    return new Promise((resolve) => {
-        const client = ldap.createClient({ url: 'ldap://10.69.22.12' });
-        const userPrincipalName = `WIH\\${username}`;
-
-        client.bind(userPrincipalName, password, (err) => {
-            if (err) {
-                console.error('LDAP Login Failed:', err.message);
-                client.destroy();
-                return resolve(false);
-            }
-            client.unbind();
-            resolve(true);
-        });
-    });
+$BatteryStatus = if ($Battery.Count -gt 0) {
+    "$($Battery.EstimatedChargeRemaining)%"
+} else {
+    "No Battery"
 }
 
-// ===========================================================================
-// 4. HTTP (static + API)
-// ===========================================================================
-const app = express();
-app.use(cors());
-app.use(express.json());
-app.use(express.static(path.join(__dirname, 'public')));
-app.use('/api/layout', layoutRouter(pool, logger, Q.getTimes?.camera));
-app.get('/health', (req, res) => res.json({ ok: true, mqtt: mqttClient.connected, time: nowString() }));
+# =========================================
+# APEX ONE SERVICES
+# =========================================
 
-// --- Hỗ trợ so sánh mật khẩu (hiện chưa dùng vì đăng nhập qua LDAP) ---
-function safeEqual(a, b) {
-    const ha = crypto.createHash('sha256').update(String(a)).digest();
-    const hb = crypto.createHash('sha256').update(String(b)).digest();
-    return crypto.timingSafeEqual(ha, hb);
+$TrendServices = Get-Service
+
+$NTService = $TrendServices |
+    Where-Object { $_.Name -eq "ntrtscan" } |
+    Select-Object -First 1
+
+$TMService = $TrendServices |
+    Where-Object { $_.Name -eq "tmlisten" } |
+    Select-Object -First 1
+
+$OFcntRscan = if ($NTService) {
+    $NTService.Status.ToString()
+} else {
+    "NotFound"
 }
 
-// ===========================================================================
-// 5. ĐẨY DỮ LIỆU ĐỊNH KỲ LÊN MQTT
-// ===========================================================================
-const pad = n => String(n).padStart(2, '0');
-function nowString() {
-    const d = new Date();
-    return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ` +
-        `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+$OFCTMListen = if ($TMService) {
+    $TMService.Status.ToString()
+} else {
+    "NotFound"
 }
 
-// Gói gửi đi: { camera: { abnormal, normal, covered, ... }, nvr: { abnormal, normal }, ..., updateTime }
-let syncingDashboard = false;
-async function syncDashboardData() {
-    if (syncingDashboard) return;        // tránh chạy chồng nếu DB chậm
-    syncingDashboard = true;
-    try {
-        const dashboardData = {};
+# =========================================
+# SOFTWARE VERSION
+# =========================================
 
-        for (const key of DASHBOARD_KEYS) {
-            const queries = Q.dashboard[key];
-            try {
-                const fields = Object.keys(queries);
-                const results = await Promise.all(fields.map(f => pool.query(queries[f])));
+$RegPaths = @(
+    "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
+    "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*",
+    "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*"
+)
 
-                dashboardData[key] = {};
-                fields.forEach((f, i) => {
-                    dashboardData[key][f] = parseInt(results[i].rows[0]?.count || 0, 10);
-                });
-            } catch (err) {
-                logger.error(`Dashboard query failed for [${key}]`, err.message);
-            }
-        }
-
-        dashboardData.updateTime = nowString();
-        mqttClient.publish(`${TOPIC}/dashboard`, JSON.stringify(dashboardData), { retain: true });
-    } finally {
-        syncingDashboard = false;
-    }
+$Apps = foreach ($Path in $RegPaths) {
+    Get-ItemProperty $Path | Where-Object { $_.DisplayName }
 }
 
-async function syncContacts() {
-    if (!Q.it_contact) return;
-    try {
-        const r = await pool.query(Q.it_contact);
-        mqttClient.publish(`${TOPIC}/contacts`, JSON.stringify(r.rows), { retain: true });
-    } catch (err) {
-        logger.error('Contact query failed', err.message);
-    }
+$ApexApp = $Apps |
+    Where-Object { $_.DisplayName -match "Apex One|OfficeScan" } |
+    Select-Object -First 1
+
+$ISMSApp = $Apps |
+    Where-Object { $_.DisplayName -match "ISMS" } |
+    Select-Object -First 1
+
+$OFCVersion = if ($ApexApp) {
+    Get-Value $ApexApp.DisplayVersion
+} else {
+    "NotFound"
 }
 
-// config.queries.getTimes = { camera: "select ... as updatedate ...", ... }
-// Gửi { camera: "2026-11-16 09:00:00", ... } để index.html gán vào <key>-time-value
-async function syncGettime() {
-    const out = {};
-    for (const [key, sql] of Object.entries(Q.getTimes || {})) {
-        if (!sql || String(sql).trim() === '') continue;
-        try {
-            const r = await pool.query(sql);
-            out[key] = r.rows[0]?.updatedate || 'N/A';
-        } catch (err) {
-            logger.error(`Get time query failed for [${key}]`, err.message);
-        }
-    }
-    if (Object.keys(out).length) {
-        mqttClient.publish(`${TOPIC}/gettimes`, JSON.stringify(out), { retain: true });
-    }
+$AppVersion = if ($ISMSApp) {
+    Get-Value $ISMSApp.DisplayVersion
+} else {
+    "NotFound"
 }
 
-const syncAll = () => Promise.allSettled([syncDashboardData(), syncContacts(), syncGettime()]);
+# =========================================
+# USB
+# =========================================
 
-// ===========================================================================
-// 6. MQTT REQUEST / RESPONSE
-// ===========================================================================
-const mqttClient = mqtt.connect(MQTT_URL);
-const REQUEST_ACTIONS = ['detail', 'subdetail', 'all_detail', 'gettime', 'update_camera_abnormal', 'update_exception'];
+$USBStorage = @(Get-CimInstance Win32_DiskDrive |
+    Where-Object { $_.InterfaceType -eq "USB" })
 
-mqttClient.on('connect', () => {
-    logger.success(`Backend connected to MQTT Broker (${MQTT_URL}) | base topic: ${TOPIC}`);
-    REQUEST_ACTIONS.forEach(a => mqttClient.subscribe(`${TOPIC}/request/${a}`));
-    syncAll();
-});
-mqttClient.on('error', err => logger.error('MQTT error', err.message));
-mqttClient.on('reconnect', () => logger.warn('MQTT reconnecting...'));
-
-setInterval(syncAll, SYNC_INTERVAL_MS);
-
-// SQL chỉ lấy từ config theo `type` (whitelist) -> client không thể chèn SQL
-function resolveReadQuery(action, type, id) {
-    switch (action) {
-        case 'detail':     // cấp 1: danh sách lỗi. camera / camera_offline / camera_covered ... đều tra ở đây
-            return { sql: Q.detail?.[type], params: [] };
-        case 'subdetail':  // cấp 2: chi tiết từng người / thiết bị
-            return { sql: Q.sub_detail?.[type], params: [id] };
-        case 'all_detail': // nút View All
-            return { sql: Q.allQueries?.[type], params: [] };
-        default:
-            return { sql: null, params: [] };
-    }
+$USBFile = if ($USBStorage.Count -gt 0) {
+    "YES"
+} else {
+    "NO"
 }
 
-// ---------------------------------------------------------------------------
-// Ghi chú / lý do loại trừ camera
-//   update_exception       : cập nhật excludecamera + excludeupdatedate
-//   update_camera_abnormal : cập nhật excludecamera; excludecreatedate chỉ ghi lần đầu
-// ---------------------------------------------------------------------------
-async function handleUpdate(action, p) {
-    const { nvr_ip, nvr_cameraid, remark } = p;
-    if (!nvr_ip || nvr_cameraid === undefined || nvr_cameraid === null || nvr_cameraid === '') {
-        return { success: false, error: 'Missing nvr_ip or nvr_cameraid' };
+# =========================================
+# NETWORK WLAN
+# =========================================
+
+$Wireless = Get-NetAdapter |
+    Where-Object {
+        $_.Name -match "Wi-Fi|Wireless|WLAN" -or
+        $_.InterfaceDescription -match "Wireless|Wi-Fi|802.11"
     }
 
-    const remarkVal = (typeof remark === 'string' && remark.trim() !== '') ? remark.trim() : null;
-    const camId = String(nvr_cameraid);
-    const now = new Date();
+$WirelessInfo = ($Wireless | ForEach-Object {
+    "$($_.Name):$($_.MacAddress)"
+}) -join "; "
 
-    if (action === 'update_exception') {
-        const sql = Q.update?.exception || DEFAULT_EXCEPTION_SQL;
-        const r = await pool.query(sql, [remarkVal, now, nvr_ip, camId]);
-        return { success: true, rowCount: r.rowCount };
-    }
+# =========================================
+# CREATE DATA ROW
+# =========================================
 
-    if (action === 'update_camera_abnormal') {
-        // Nếu config có câu riêng thì dùng đúng câu đó (cùng thứ tự tham số)
-        if (Q.update?.camera_abnormal) {
-            const r = await pool.query(Q.update.camera_abnormal, [remarkVal, now, nvr_ip, camId]);
-            return { success: true, rowCount: r.rowCount };
-        }
-
-        // Mặc định: lần đầu ghi remark thì set cả excludecreatedate, các lần sau chỉ sửa remark
-        const check = await pool.query(CAMERA_CHECK_SQL, [nvr_ip, camId]);
-        const hasCreate = !!check.rows[0]?.excludecreatedate;
-        const r = hasCreate
-            ? await pool.query(CAMERA_NEXT_SQL, [remarkVal, nvr_ip, camId])
-            : await pool.query(CAMERA_FIRST_SQL, [remarkVal, now, nvr_ip, camId]);
-        return { success: true, rowCount: r.rowCount };
-    }
-
-    return { success: false, error: `${action} is not supported` };
+$Row = [ordered]@{
+    computername     = Get-Value $Computer
+    ipaddress        = Get-Value $IP "0.0.0.0"
+    osuserid         = Get-Value $User
+    trndate          = $Now.ToString("yyyy-MM-dd HH:mm:ss")
+    updatedate       = $Now.ToString("yyyy-MM-dd HH:mm:ss")
+    domainname       = Get-Value $Domain
+    osversion        = Get-Value $OSVersion
+    ostype           = Get-Value $OSType
+    cpu              = Get-Value $CPUName
+    memory           = Get-Value $TotalMemory
+    availablememory  = Get-Value $AvailableMemory
+    hdddrivesname    = Get-Value $HDDNames
+    hddsize          = Get-Value $HDDSize
+    processcount     = "$ProcessCount"
+    osinstalltime    = Get-Value $OSInstallTime
+    osstarttime      = Get-Value $OSStartTime
+    mbinfo           = Get-Value $MBInfo
+    powerstatus      = Get-Value $PowerStatus
+    batterystatus    = Get-Value $BatteryStatus
+    ofcntrtscan      = Get-Value $OFcntRscan
+    ofctmlisten      = Get-Value $OFCTMListen
+    ofcversion       = Get-Value $OFCVersion
+    usbfile          = Get-Value $USBFile
+    computersn       = Get-Value $BIOS.SerialNumber
+    osversionnum     = Get-Value $OSVersionNum
+    totalcpu         = "$TotalCPU"
+    appversion       = Get-Value $AppVersion
+    sitename         = $SiteName
+    wirelessname     = Get-Value $WirelessInfo
+    SyncStatus       = "PENDING"
+    SyncTime         = ""
+    SyncError        = ""
 }
 
-mqttClient.on('message', async (topic, message) => {
-    const prefix = `${TOPIC}/request/`;
-    if (!topic.startsWith(prefix)) return;
-    const action = topic.slice(prefix.length);
+# =========================================
+# EXCEL APPEND
+# Requires Microsoft Excel
+# =========================================
 
-    // Client yêu cầu làm mới thời gian cập nhật (không có requestId)
-    if (action === 'gettime') {
-        await syncGettime();
-        return;
+$Excel = $null
+$Workbook = $null
+$Sheet = $null
+
+try {
+    $Excel = New-Object -ComObject Excel.Application
+    $Excel.Visible = $false
+    $Excel.DisplayAlerts = $false
+
+    if (Test-Path $ExcelFile) {
+        $Workbook = $Excel.Workbooks.Open($ExcelFile)
+        $Sheet = $Workbook.Worksheets.Item(1)
+    }
+    else {
+        $Workbook = $Excel.Workbooks.Add()
+        $Sheet = $Workbook.Worksheets.Item(1)
+        $Sheet.Name = "ComputerInfo"
+
+        $Headers = @($Row.Keys)
+
+        for ($i = 0; $i -lt $Headers.Count; $i++) {
+            $Sheet.Cells.Item(1, $i + 1) = $Headers[$i]
+        }
+
+        $Sheet.Range("A1:AF1").Font.Bold = $true
     }
 
-    let payload;
-    try {
-        payload = JSON.parse(message.toString());
-    } catch {
-        logger.warn(`Failed to parse JSON on topic: ${topic}`);
-        return;
+    $LastRow = $Sheet.Cells.Item(
+        $Sheet.Rows.Count, 1
+    ).End(-4162).Row
+
+    $NewRow = $LastRow + 1
+
+    $Values = @($Row.Values)
+
+    for ($i = 0; $i -lt $Values.Count; $i++) {
+        $Sheet.Cells.Item($NewRow, $i + 1) = "$($Values[$i])"
     }
 
-    const { type, id, requestId } = payload;
-    if (!requestId) return;
-    const responseTopic = `${TOPIC}/response/${requestId}`;
+    $Sheet.Columns.AutoFit() | Out-Null
 
-    try {
-        // --- Ghi chú camera ---
-        if (action === 'update_camera_abnormal' || action === 'update_exception') {
-            let result;
-            try {
-                result = await handleUpdate(action, payload);
-            } catch (err) {
-                logger.error(`${action} failed`, err.message);
-                result = { success: false, error: err.message };
-            }
-
-            mqttClient.publish(responseTopic, JSON.stringify({ requestId, ...result }));
-            logger.info(`${action} ${payload.nvr_ip}/${payload.nvr_cameraid} -> ${result.success ? `OK (rows: ${result.rowCount})` : result.error}`);
-
-            // Cập nhật ngay số liệu dashboard + thời gian để người dùng thấy kết quả mới
-            if (result.success) {
-                await syncDashboardData();
-                await syncGettime();
-            }
-            return;
-        }
-
-        // --- Đọc dữ liệu chi tiết ---
-        const { sql, params } = resolveReadQuery(action, type, id);
-        logger.info(`REQUEST => action=${action}, type=${type}`);
-
-        if (!sql) {
-            logger.warn(`No query configured for ${action} [${type}]`);
-            mqttClient.publish(responseTopic, JSON.stringify({
-                requestId, rows: [], success: false, error: `Missing SQL config for ${type}`
-            }));
-            return;
-        }
-
-        let rows = [];
-        try {
-            const res = await pool.query(sql, params);
-            rows = Array.isArray(res?.rows) ? res.rows.map(o => Object.values(o)) : [];  // Object -> Array cho renderTable
-            logger.info(`[${type}] returned ${rows.length} rows`);
-        } catch (sqlErr) {
-            logger.error(`SQL execution error [${type}]`, sqlErr.message);
-            mqttClient.publish(responseTopic, JSON.stringify({
-                requestId, rows: [], success: false, error: sqlErr.message
-            }));
-            return;
-        }
-
-        mqttClient.publish(responseTopic, JSON.stringify({ requestId, rows }));
-        logger.info(`Replied ${action} [${type}] - Rows: ${rows.length}`);
-    } catch (err) {
-        logger.error(`Error handling ${action} [${type}]`, err.message);
-        // Luôn trả lời để giao diện không bị treo
-        mqttClient.publish(responseTopic, JSON.stringify({ requestId, rows: [], success: false, error: err.message }));
+    if (Test-Path $ExcelFile){
+        $Workbook.Save()
     }
-});
-
-// =================================================
-// LDAP LOGIN API
-// =================================================
-app.post('/api/login', async (req, res) => {
-    try {
-        const { username, password } = req.body;
-
-        if (!username || !password) {
-            return res.status(400).json({ success: false, message: 'Missing username or password' });
-        }
-
-        // Bước 1: Kiểm tra AD
-        const isAuthenticated = await authenticateLDAP(username, password);
-        if (!isAuthenticated) {
-            return res.status(401).json({ success: false, message: 'Sai tài khoản hoặc mật khẩu Domain' });
-        }
-
-        // Bước 2: Kiểm tra user trong DB
-        const userResult = await pool.query(
-            `SELECT *
-             FROM itsec_itcontactlist
-             WHERE LOWER(empid) = LOWER($1)
-               AND emptype in ('admin','user_admin')`,
-            [username]
-        );
-        if (userResult.rows.length === 0) {
-            return res.status(403).json({ success: false, message: 'Tài khoản chưa được cấp quyền sử dụng hệ thống' });
-        }
-
-        const user = userResult.rows[0];
-
-        // Bước 3: So sánh username
-        if (user.empid.trim().toLowerCase() !== username.trim().toLowerCase()) {
-            return res.status(403).json({ success: false, message: 'Thông tin tài khoản không khớp' });
-        }
-
-        return res.json({
-            success: true,
-            message: 'Đăng nhập thành công',
-            user: {
-                username: user.username,
-                fullname: user.fullname,
-                department: user.department,
-                role: user.role
-            }
-        });
-    } catch (err) {
-        console.error(err);
-        return res.status(500).json({ success: false, message: err.message });
+    else{
+        $Workbook.SaveAs($ExcelFile,51)
     }
-});
 
-// ===========================================================================
-// 7. KHỞI CHẠY / TẮT
-// ===========================================================================
-const PORT = process.env.PORT || 3000;
-const server = app.listen(PORT, () => {
-    console.log('\n' + '='.repeat(50));
-    logger.success(`🚀 SERVER RUNNING ON http://localhost:${PORT}`);
-    logger.info(`Múi giờ hệ thống: ${process.env.TZ}`);
-    console.log('='.repeat(50) + '\n');
-});
-server.on('error', err => { logger.error('HTTP server error', err.message); process.exit(1); });
+    Write-Host "SUCCESS: Data appended to Excel" -ForegroundColor Green
+    Write-Host $ExcelFile
 
-process.on('unhandledRejection', err => logger.error('Unhandled rejection', err?.message || err));
-
-async function shutdown() {
-    logger.info('Shutting down...');
-    server.close();
-    mqttClient.end(true);
-    await pool.end().catch(() => { });
-    process.exit(0);
 }
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+catch {
+    Write-Host "Excel Error: $_" -ForegroundColor Red
+}
+finally {
+    if ($Workbook) { $Workbook.Close($true) }
+    if ($Excel) { $Excel.Quit() }
+
+    if ($Sheet) {
+        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($Sheet)
+    }
+    if ($Workbook) {
+        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($Workbook)
+    }
+    if ($Excel) {
+        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($Excel)
+    }
+
+    [GC]::Collect()
+    [GC]::WaitForPendingFinalizers()
+}
+
+Write-Host "Inventory completed!"
