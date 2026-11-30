@@ -1,79 +1,947 @@
-Mình đề xuất xây dựng giao diện desktop bằng Python Tkinter, chạy trực tiếp trên Windows, không cần triển khai web server.
 
-Giao diện sẽ có:
-- Nút INSERT DATA để bắt đầu đồng bộ Excel lên PostgreSQL.
-- Hiển thị log trực tiếp: SUCCESS, ERROR, WARNING.
-- Thống kê số dòng thành công, thất bại, đang chờ.
-- Hiển thị trạng thái kết nối PostgreSQL.
-- Khi đồng bộ hoàn tất và tất cả bản ghi thành công, tự động chuyển Excel vào thư mục logs như quy trình trước.
-- Không cho phép nhấn Insert nhiều lần khi tiến trình đang chạy.
-1. Giao diện đề xuất
-IT INVENTORY SYNC
+import os
+import shutil
+import queue
+import threading
+import logging
+import tkinter as tk
 
-Ready
+from tkinter import ttk, messagebox
+from datetime import datetime
 
-PostgreSQL · WVNISMSP · Computer Inventory
-
-120
-Success
-
-2
-Failed
-
-15
-Pending
+import psycopg2
+from psycopg2 import sql
+from openpyxl import load_workbook
 
 
-Sync Progress
+# ==========================================
+# CONFIGURATION
+# ==========================================
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+EXCEL_FILE = os.path.join(BASE_DIR, "IT_Inventory.xlsx")
+LOG_DIR = os.path.join(BASE_DIR, "logs")
+
+DB_CONFIG = {
+    "host": "10.69.20.168",
+    "port": 5440,
+    "database": "WVNISMSP",
+    "user": "isms",
+    "password": os.getenv("ISMS_DB_PASSWORD", ""),
+    "connect_timeout": 10
+}
+
+TABLE_SCHEMA = "isms"
+TABLE_NAME = "computerinfooffline"
+
+os.makedirs(LOG_DIR, exist_ok=True)
 
 
-87% completed
- INSERT DATAExecution Log
-Example
+# ==========================================
+# DATABASE COLUMNS
+# ==========================================
 
-13:45:01 [INFO] Connecting PostgreSQL...
+DB_COLUMNS = [
+    "computername", "ipaddress", "osuserid",
+    "trndate", "updatedate", "domainname",
+    "osversion", "ostype", "cpu", "memory",
+    "availablememory", "hdddrivesname", "hddsize",
+    "processcount", "osinstalltime", "osstarttime",
+    "mbinfo", "powerstatus", "batterystatus",
+    "ofcntrtscan", "ofctmlisten", "ofcversion",
+    "usbfile", "computersn", "osversionnum",
+    "totalcpu", "appversion", "ismsstatus",
+    "ismsversion", "insertdate", "sitename",
+    "wirelessname"
+]
 
-13:45:02 [SUCCESS] Database connected
-
-13:45:03 [SUCCESS] PC-001 inserted
-
-13:45:04 [ERROR] PC-002 insert failed
-
-13:45:05 [INFO] Processing PC-003...
-
-Excel: IT_Inventory.xlsxArchive: logs/
-
-Đây là bản mô phỏng bố cục giao diện, không phải dữ liệu đồng bộ thực tế.2. Python Tkinter – Full source code
-Mình thiết kế theo hướng tách riêng giao diện và xử lý database:
-- Main Thread: hiển thị UI.
-- Worker Thread: thực hiện PostgreSQL INSERT.
-- Queue: truyền log từ Worker về UI, tránh treo giao diện.
-- Logging: hiển thị log theo thời gian thực.
-import osimport shutilimport queueimport threadingimport loggingimport tkinter as tkfrom tkinter import ttk, messageboxfrom datetime import datetimeimport psycopg2from psycopg2 import sqlfrom openpyxl import load_workbook# ==========================================# CONFIGURATION# ==========================================BASE_DIR = os.path.dirname(os.path.abspath(__file__))EXCEL_FILE = os.path.join(BASE_DIR, "IT_Inventory.xlsx")LOG_DIR = os.path.join(BASE_DIR, "logs")DB_CONFIG = {    "host": "10.69.20.168",    "port": 5440,    "database": "WVNISMSP",    "user": "isms",    "password": os.getenv("ISMS_DB_PASSWORD", ""),    "connect_timeout": 10}TABLE_SCHEMA = "isms"TABLE_NAME = "computerinfooffline"
+TIMESTAMP_COLUMNS = {
+    "trndate", "updatedate", "insertdate"
+}
 
 
+# ==========================================
+# QUEUE LOGGING
+# ==========================================
 
-3. Cài đặt và chạy
-Cài thư viện:
-pip install psycopg2-binary openpyxl
-
-
-Đặt mật khẩu PostgreSQL vào biến môi trường Windows trước khi chạy:
-$env:ISMS_DB_PASSWORD = "YOUR_DATABASE_PASSWORD"
-python sync_inventory_gui.py
+log_queue = queue.Queue()
 
 
-4. Các chức năng đã có
-Chức năng	Trạng thái
-INSERT DATA button	Có
-Real-time execution log	Có
-Success / Failed / Pending	Có
-Progress bar	Có
-Chạy background thread	Có
-Tự động archive Excel	Có
-Retry khi insert lỗi	Có
-Chống bấm Insert nhiều lần	Có
+class QueueHandler(logging.Handler):
 
-Lưu ý quan trọng: Code trên vẫn sử dụng cơ chế commit từng dòng như script ban đầu. Nếu chương trình bị tắt đột ngột sau khi PostgreSQL commit nhưng trước khi Excel lưu trạng thái SYNCED, có nguy cơ insert trùng. Nên bổ sung khóa chống trùng ở PostgreSQL trước khi đưa vào chạy production. Ngoài ra, hãy đổi mật khẩu DB đã chia sẻ trước đó và sử dụng biến môi trường như trên.
+    def emit(self, record):
+        log_queue.put(record)
 
-Bạn có thể phát triển tiếp giao diện này thành một ứng dụng quản lý IT Inventory độc lập, đóng gói thành file .exe bằng PyInstaller.
+
+logger = logging.getLogger("Inventory")
+logger.setLevel(logging.INFO)
+logger.addHandler(QueueHandler())
+
+
+def log_info(message):
+    logger.info(message)
+
+
+def log_error(message):
+    logger.error(message)
+
+
+# ==========================================
+# HELPER FUNCTIONS
+# ==========================================
+
+def convert_value(column, value):
+
+    if value is None or value == "":
+        return None
+
+    if column in TIMESTAMP_COLUMNS:
+
+        if isinstance(value, datetime):
+            return value
+
+        return datetime.strptime(
+            str(value).strip(),
+            "%Y-%m-%d %H:%M:%S"
+        )
+
+    return str(value).strip()
+
+
+def get_column_map(sheet):
+
+    headers = {}
+
+    for col in range(1, sheet.max_column + 1):
+
+        value = sheet.cell(1, col).value
+
+        if value:
+            headers[str(value).strip().lower()] = col
+
+    return headers
+
+
+def insert_data(cursor, row_data):
+
+    columns = [
+        sql.Identifier(column)
+        for column in DB_COLUMNS
+    ]
+
+    placeholders = [
+        sql.Placeholder()
+        for _ in DB_COLUMNS
+    ]
+
+    query = sql.SQL("""
+        INSERT INTO {}.{} ({})
+        VALUES ({})
+    """).format(
+        sql.Identifier(TABLE_SCHEMA),
+        sql.Identifier(TABLE_NAME),
+        sql.SQL(", ").join(columns),
+        sql.SQL(", ").join(placeholders)
+    )
+
+    cursor.execute(
+        query,
+        [row_data.get(column) for column in DB_COLUMNS]
+    )
+
+
+def archive_excel():
+
+    timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
+
+    filename = f"IT_inventory_{timestamp}.xlsx"
+
+    destination = os.path.join(LOG_DIR, filename)
+
+    counter = 1
+
+    while os.path.exists(destination):
+
+        filename = (
+            f"IT_inventory_{timestamp}_{counter}.xlsx"
+        )
+
+        destination = os.path.join(LOG_DIR, filename)
+        counter += 1
+
+    shutil.move(EXCEL_FILE, destination)
+
+    log_info(f"Excel archived: {filename}")
+
+
+# ==========================================
+# SYNC WORKER
+# ==========================================
+
+def sync_inventory():
+
+    if not DB_CONFIG["password"]:
+        raise ValueError(
+            "Missing ISMS_DB_PASSWORD environment variable"
+        )
+
+    if not os.path.exists(EXCEL_FILE):
+        raise FileNotFoundError(EXCEL_FILE)
+
+    workbook = load_workbook(EXCEL_FILE)
+    sheet = workbook["ComputerInfo"]
+
+    success = 0
+    failed = 0
+    skipped = 0
+
+    conn = None
+
+    try:
+
+        headers = get_column_map(sheet)
+
+        required = [
+            column.lower() for column in DB_COLUMNS
+        ] + ["syncstatus", "synctime", "syncerror"]
+
+        missing = [
+            column for column in required
+            if column not in headers
+        ]
+
+        if missing:
+            raise ValueError(
+                f"Missing Excel columns: {missing}"
+            )
+
+        pending_rows = []
+
+        for row_number in range(2, sheet.max_row + 1):
+
+            status = str(
+                sheet.cell(
+                    row_number,
+                    headers["syncstatus"]
+                ).value or ""
+            ).strip().upper()
+
+            if status == "PENDING":
+                pending_rows.append(row_number)
+            else:
+                skipped += 1
+
+        total = len(pending_rows)
+
+        log_info(f"Found {total} PENDING records")
+
+        if total == 0:
+            log_info("No data to insert")
+            return {
+                "success": 0,
+                "failed": 0,
+                "skipped": skipped,
+                "archived": False
+            }
+
+        log_info("Connecting PostgreSQL...")
+
+        conn = psycopg2.connect(**DB_CONFIG)
+
+        log_info("PostgreSQL connected successfully")
+
+        cursor = conn.cursor()
+
+        for index, row_number in enumerate(pending_rows, 1):
+
+            computer = str(
+                sheet.cell(
+                    row_number,
+                    headers["computername"]
+                ).value or "UNKNOWN"
+            )
+
+            log_info(
+                f"[{index}/{total}] Processing {computer}"
+            )
+
+            row_data = {}
+
+            try:
+
+                for column in DB_COLUMNS:
+
+                    value = sheet.cell(
+                        row_number,
+                        headers[column]
+                    ).value
+
+                    row_data[column] = convert_value(
+                        column,
+                        value
+                    )
+
+                if not row_data["ipaddress"]:
+                    row_data["ipaddress"] = "0.0.0.0"
+
+                insert_data(cursor, row_data)
+
+                conn.commit()
+
+                sheet.cell(
+                    row_number,
+                    headers["syncstatus"]
+                ).value = "SYNCED"
+
+                sheet.cell(
+                    row_number,
+                    headers["synctime"]
+                ).value = datetime.now()
+
+                sheet.cell(
+                    row_number,
+                    headers["syncerror"]
+                ).value = None
+
+                success += 1
+
+                log_info(
+                    f"SUCCESS: {computer} inserted"
+                )
+
+            except Exception as error:
+
+                conn.rollback()
+
+                sheet.cell(
+                    row_number,
+                    headers["syncstatus"]
+                ).value = "ERROR"
+
+                sheet.cell(
+                    row_number,
+                    headers["synctime"]
+                ).value = datetime.now()
+
+                sheet.cell(
+                    row_number,
+                    headers["syncerror"]
+                ).value = str(error)[:1000]
+
+                failed += 1
+
+                log_error(
+                    f"FAILED: {computer} - {error}"
+                )
+
+            # Save after each row
+            workbook.save(EXCEL_FILE)
+
+            # Send progress to UI
+            log_queue.put({
+                "type": "progress",
+                "current": index,
+                "total": total,
+                "success": success,
+                "failed": failed,
+                "skipped": skipped
+            })
+
+        cursor.close()
+
+        archived = False
+
+        if success == total and failed == 0:
+
+            workbook.close()
+            workbook = None
+
+            archive_excel()
+
+            archived = True
+
+        else:
+
+            log_info(
+                "Some records failed. Excel retained for retry."
+            )
+
+        return {
+            "success": success,
+            "failed": failed,
+            "skipped": skipped,
+            "archived": archived
+        }
+
+    finally:
+
+        if conn:
+            conn.close()
+
+        if workbook:
+            workbook.close()
+
+
+# ==========================================
+# GUI APPLICATION
+# ==========================================
+
+class InventoryApp:
+
+    def __init__(self, root):
+
+        self.root = root
+
+        self.root.title("IT Inventory Sync")
+        self.root.geometry("950x680")
+        self.root.minsize(800, 580)
+
+        self.running = False
+
+        self.success_var = tk.StringVar(value="0")
+        self.failed_var = tk.StringVar(value="0")
+        self.pending_var = tk.StringVar(value="0")
+        self.status_var = tk.StringVar(value="READY")
+        self.progress_var = tk.DoubleVar(value=0)
+
+        self.create_ui()
+
+        self.root.after(100, self.process_queue)
+
+        self.refresh_pending()
+
+    # ======================================
+    # UI
+    # ======================================
+
+    def create_ui(self):
+
+        style = ttk.Style()
+
+        style.theme_use("clam")
+
+        style.configure(
+            "Title.TLabel",
+            font=("Segoe UI", 19, "bold")
+        )
+
+        style.configure(
+            "Card.TLabelframe",
+            padding=12
+        )
+
+        style.configure(
+            "Insert.TButton",
+            font=("Segoe UI", 12, "bold"),
+            padding=12
+        )
+
+        main = ttk.Frame(self.root, padding=20)
+        main.pack(fill="both", expand=True)
+
+        # Header
+
+        header = ttk.Frame(main)
+        header.pack(fill="x", pady=(0, 15))
+
+        ttk.Label(
+            header,
+            text="IT INVENTORY SYNC",
+            style="Title.TLabel"
+        ).pack(side="left")
+
+        ttk.Label(
+            header,
+            text="PostgreSQL Database",
+            foreground="gray"
+        ).pack(side="right")
+
+        # Statistics
+
+        stats = ttk.Frame(main)
+        stats.pack(fill="x", pady=10)
+
+        self.create_stat(
+            stats, "SUCCESS",
+            self.success_var, "green"
+        )
+
+        self.create_stat(
+            stats, "FAILED",
+            self.failed_var, "red"
+        )
+
+        self.create_stat(
+            stats, "PENDING",
+            self.pending_var, "#2563eb"
+        )
+
+        # File information
+
+        file_frame = ttk.LabelFrame(
+            main,
+            text="Excel Information",
+            padding=12
+        )
+
+        file_frame.pack(fill="x", pady=10)
+
+        ttk.Label(
+            file_frame,
+            text=f"File: {EXCEL_FILE}"
+        ).pack(anchor="w")
+
+        ttk.Label(
+            file_frame,
+            text=f"Archive: {LOG_DIR}"
+        ).pack(anchor="w", pady=4)
+
+        # Progress
+
+        progress_frame = ttk.Frame(main)
+        progress_frame.pack(fill="x", pady=10)
+
+        ttk.Label(
+            progress_frame,
+            text="SYNC PROGRESS"
+        ).pack(anchor="w")
+
+        self.progress = ttk.Progressbar(
+            progress_frame,
+            variable=self.progress_var,
+            maximum=100,
+            mode="determinate"
+        )
+
+        self.progress.pack(fill="x", pady=6)
+
+        self.progress_label = ttk.Label(
+            progress_frame,
+            text="0%"
+        )
+
+        self.progress_label.pack(anchor="e")
+
+        # Buttons
+
+        button_frame = ttk.Frame(main)
+        button_frame.pack(fill="x", pady=12)
+
+        self.insert_button = ttk.Button(
+            button_frame,
+            text="▶  INSERT DATA",
+            style="Insert.TButton",
+            command=self.start_sync
+        )
+
+        self.insert_button.pack(
+            side="left",
+            fill="x",
+            expand=True,
+            padx=(0, 5)
+        )
+
+        self.clear_button = ttk.Button(
+            button_frame,
+            text="CLEAR LOG",
+            command=self.clear_log
+        )
+
+        self.clear_button.pack(
+            side="left",
+            padx=5
+        )
+
+        self.refresh_button = ttk.Button(
+            button_frame,
+            text="REFRESH",
+            command=self.refresh_pending
+        )
+
+        self.refresh_button.pack(
+            side="left",
+            padx=5
+        )
+
+        # Log panel
+
+        log_frame = ttk.LabelFrame(
+            main,
+            text="Execution Log",
+            padding=10
+        )
+
+        log_frame.pack(
+            fill="both",
+            expand=True,
+            pady=10
+        )
+
+        self.log_text = tk.Text(
+            log_frame,
+            font=("Consolas", 10),
+            bg="#111827",
+            fg="#e5e7eb",
+            insertbackground="white",
+            wrap="word",
+            state="disabled"
+        )
+
+        scrollbar = ttk.Scrollbar(
+            log_frame,
+            command=self.log_text.yview
+        )
+
+        self.log_text.configure(
+            yscrollcommand=scrollbar.set
+        )
+
+        scrollbar.pack(side="right", fill="y")
+        self.log_text.pack(fill="both", expand=True)
+
+        self.log_text.tag_config(
+            "INFO", foreground="#93c5fd"
+        )
+
+        self.log_text.tag_config(
+            "SUCCESS", foreground="#86efac"
+        )
+
+        self.log_text.tag_config(
+            "ERROR", foreground="#fca5a5"
+        )
+
+        self.log_text.tag_config(
+            "WARNING", foreground="#fcd34d"
+        )
+
+        # Footer
+
+        footer = ttk.Frame(main)
+        footer.pack(fill="x", pady=5)
+
+        ttk.Label(
+            footer,
+            textvariable=self.status_var
+        ).pack(side="left")
+
+        ttk.Label(
+            footer,
+            text="IT Inventory Management",
+            foreground="gray"
+        ).pack(side="right")
+
+    # ======================================
+    # STAT CARD
+    # ======================================
+
+    def create_stat(self, parent, title, variable, color):
+
+        frame = ttk.LabelFrame(
+            parent,
+            text=title,
+            style="Card.TLabelframe"
+        )
+
+        frame.pack(
+            side="left",
+            fill="both",
+            expand=True,
+            padx=5
+        )
+
+        ttk.Label(
+            frame,
+            textvariable=variable,
+            font=("Segoe UI", 24, "bold"),
+            foreground=color
+        ).pack()
+
+    # ======================================
+    # REFRESH PENDING
+    # ======================================
+
+    def refresh_pending(self):
+
+        try:
+
+            if not os.path.exists(EXCEL_FILE):
+                self.pending_var.set("0")
+                return
+
+            wb = load_workbook(
+                EXCEL_FILE,
+                read_only=True,
+                data_only=True
+            )
+
+            ws = wb["ComputerInfo"]
+
+            headers = {
+                str(ws.cell(1, c).value).strip().lower(): c
+                for c in range(1, ws.max_column + 1)
+                if ws.cell(1, c).value
+            }
+
+            if "syncstatus" not in headers:
+                raise ValueError("Missing SyncStatus")
+
+            count = 0
+
+            for row in range(2, ws.max_row + 1):
+
+                status = str(
+                    ws.cell(
+                        row,
+                        headers["syncstatus"]
+                    ).value or ""
+                ).strip().upper()
+
+                if status == "PENDING":
+                    count += 1
+
+            wb.close()
+
+            self.pending_var.set(str(count))
+
+        except Exception as error:
+
+            log_error(f"Refresh error: {error}")
+
+    # ======================================
+    # START SYNC
+    # ======================================
+
+    def start_sync(self):
+
+        if self.running:
+            return
+
+        if not os.path.exists(EXCEL_FILE):
+
+            messagebox.showerror(
+                "File Not Found",
+                "IT_Inventory.xlsx not found!"
+            )
+
+            return
+
+        if not messagebox.askyesno(
+            "Confirm Insert",
+            "Do you want to insert inventory data into PostgreSQL?"
+        ):
+            return
+
+        self.running = True
+
+        self.insert_button.config(state="disabled")
+        self.refresh_button.config(state="disabled")
+
+        self.success_var.set("0")
+        self.failed_var.set("0")
+
+        self.progress_var.set(0)
+        self.progress_label.config(text="0%")
+
+        self.status_var.set("RUNNING")
+
+        log_info("================================")
+        log_info("STARTING INVENTORY SYNC")
+        log_info("================================")
+
+        worker = threading.Thread(
+            target=self.sync_worker,
+            daemon=True
+        )
+
+        worker.start()
+
+    # ======================================
+    # WORKER THREAD
+    # ======================================
+
+    def sync_worker(self):
+
+        try:
+
+            result = sync_inventory()
+
+            log_queue.put({
+                "type": "finished",
+                "result": result
+            })
+
+        except Exception as error:
+
+            log_queue.put({
+                "type": "fatal",
+                "error": str(error)
+            })
+
+    # ======================================
+    # PROCESS LOG QUEUE
+    # ======================================
+
+    def process_queue(self):
+
+        try:
+
+            while True:
+
+                item = log_queue.get_nowait()
+
+                if isinstance(item, logging.LogRecord):
+
+                    level = item.levelname
+
+                    timestamp = datetime.now().strftime(
+                        "%H:%M:%S"
+                    )
+
+                    self.log_text.config(state="normal")
+
+                    self.log_text.insert(
+                        "end",
+                        f"{timestamp} [{level}] {item.getMessage()}\n",
+                        level
+                    )
+
+                    self.log_text.see("end")
+
+                    self.log_text.config(state="disabled")
+
+                elif isinstance(item, dict):
+
+                    if item["type"] == "progress":
+
+                        current = item["current"]
+                        total = item["total"]
+
+                        percent = current / total * 100
+
+                        self.progress_var.set(percent)
+
+                        self.progress_label.config(
+                            text=f"{percent:.1f}%"
+                        )
+
+                        self.success_var.set(
+                            str(item["success"])
+                        )
+
+                        self.failed_var.set(
+                            str(item["failed"])
+                        )
+
+                        self.pending_var.set(
+                            str(total - current)
+                        )
+
+                    elif item["type"] == "finished":
+
+                        self.finish_sync(item["result"])
+
+                    elif item["type"] == "fatal":
+
+                        self.finish_error(item["error"])
+
+        except queue.Empty:
+            pass
+
+        self.root.after(100, self.process_queue)
+
+    # ======================================
+    # FINISH SYNC
+    # ======================================
+
+    def finish_sync(self, result):
+
+        self.running = False
+
+        self.success_var.set(str(result["success"]))
+        self.failed_var.set(str(result["failed"]))
+
+        self.status_var.set("COMPLETED")
+
+        self.progress_var.set(100 if result["archived"] else self.progress_var.get())
+
+        self.insert_button.config(state="normal")
+        self.refresh_button.config(state="normal")
+
+        self.refresh_pending()
+
+        log_info("================================")
+        log_info("SYNC PROCESS FINISHED")
+        log_info("================================")
+
+        if result["archived"]:
+
+            messagebox.showinfo(
+                "Success",
+                "All records inserted successfully!\n\n"
+                "Excel file moved to logs folder."
+            )
+
+        elif result["failed"] > 0:
+
+            messagebox.showwarning(
+                "Completed With Errors",
+                f"Success: {result['success']}\n"
+                f"Failed: {result['failed']}\n\n"
+                "Excel file retained for retry."
+            )
+
+        else:
+
+            messagebox.showinfo(
+                "Completed",
+                "No pending data to insert."
+            )
+
+    # ======================================
+    # FATAL ERROR
+    # ======================================
+
+    def finish_error(self, error):
+
+        self.running = False
+
+        self.status_var.set("ERROR")
+
+        self.insert_button.config(state="normal")
+        self.refresh_button.config(state="normal")
+
+        self.pending_var.set(self.pending_var.get())
+
+        log_error(f"PROCESS ERROR: {error}")
+
+        messagebox.showerror(
+            "Sync Error",
+            str(error)
+        )
+
+    # ======================================
+    # CLEAR LOG
+    # ======================================
+
+    def clear_log(self):
+
+        self.log_text.config(state="normal")
+
+        self.log_text.delete("1.0", "end")
+
+        self.log_text.config(state="disabled")
+
+
+# ==========================================
+# APPLICATION START
+# ==========================================
+
+if __name__ == "__main__":
+
+    root = tk.Tk()
+
+    app = InventoryApp(root)
+
+    root.mainloop()
