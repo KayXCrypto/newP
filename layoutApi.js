@@ -52,7 +52,7 @@ function camerasCte(t) {
     ),
     cams AS (
         SELECT camera_key,
-               (ARRAY_AGG(camera_name ORDER BY (status='online') DESC, nvr_ip, channel_id))[1] AS name,
+               (ARRAY_AGG(camera_name ORDER BY COALESCE(camera_name ~* '${CUSTOMS_NAME}', FALSE) DESC, (status='online') DESC, nvr_ip, channel_id))[1] AS name,
                (ARRAY_AGG(camera_ip   ORDER BY (status='online') DESC, nvr_ip, channel_id))[1] AS ip,
                MAX(serial) AS serial, MAX(model) AS model,
                STRING_AGG(nvr_ip || ' CH' || channel_id, ', ' ORDER BY nvr_ip, channel_id) AS channels,
@@ -77,7 +77,10 @@ function markerSelect(t) {
     return `
     SELECT k.id, k.map_id, k.camera_key, k.x, k.y, k.direction, k.fov, k.view_range,
            (k.camera_key IS NULL) AS planned, COALESCE(k.label,'') AS label,
-           COALESCE(cams.name, byip.name, k.last_name, k.label, '') AS name,
+           CASE WHEN COALESCE(cams.name, byip.name, '') !~* '${CUSTOMS_NAME}'
+                     AND COALESCE(k.last_name, '') ~* '${CUSTOMS_NAME}'
+                THEN k.last_name
+                ELSE COALESCE(cams.name, byip.name, k.last_name, k.label, '') END AS name,
            (COALESCE(cams.customs, byip.customs, FALSE)
             OR COALESCE(cams.name, byip.name, k.last_name, k.label, '') ~* '${CUSTOMS_NAME}') AS customs,
            COALESCE(cams.ip, byip.ip, k.last_ip, '') AS ip,
