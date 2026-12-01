@@ -1,120 +1,422 @@
-/* process.css — biểu đồ mini (góc phải ô camera) + popup xử lý camera offline */
+/* process.js — Biểu đồ mini trạng thái xử lý (Not Start / Ongoing / Close) ở góc phải ô "Camera offline"
+ * và popup danh sách bản ghi itsec_camera_offline_record, có chỉnh sửa (phải đăng nhập LDAP như các popup khác).
+ *
+ * Phụ thuộc trong index.html (xem hướng dẫn): window.requireLogin(cb), window.getAuthToken(), window.resetLogin()
+ * Dữ liệu: GET /api/process/list?status=all|not_start|ongoing|close   POST /api/process/update (header X-Auth-Token)
+ * Số liệu biểu đồ đến từ MQTT dashboard: data.camera_process = { not_start, ongoing, close }
+ */
+(function () {
+  'use strict';
 
-/* ── Biểu đồ mini: góc trên phải của .card-camera (.card đã là position: relative) ── */
-.pr-mini {
-  position: absolute;
-  top: 6px;
-  right: 8px;
-  width: clamp(112px, 24%, 150px);
-  padding: 4px 6px 3px;
-  border: 1px solid #2e2e2e;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.03);
-  cursor: pointer;
-  user-select: none;
-  transition: border-color 0.15s, background 0.15s;
-}
+  var API = '/api/process';
 
-.pr-mini:hover {
-  border-color: #4a9eff;
-  background: rgba(74, 158, 255, 0.08);
-}
+  var COL_KEYS = ['nvr_ip', 'nvr_cameraid', 'name', 'ipaddress', 'offlineminute', 'offlinetime', 'insertdate',
+                  'process_status', 'process_date', 'process_user', 'process_reason', 'process_remark'];
 
-.pr-mini-title {
-  font-size: calc(8px + 0.1vw);
-  line-height: 1.2;
-  color: #aaa;
-  text-align: center;
-  margin-bottom: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+  var STATUSES = [
+    { key: 'not_start', value: 'Not Start', color: '#e83333' },
+    { key: 'ongoing',   value: 'Ongoing',   color: '#faad14' },
+    { key: 'close',     value: 'Close',     color: '#33aa33' }
+  ];
 
-.pr-bars {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 6px;
-  height: 34px;
-}
+  // Giống danh sách trong trang Flask (giá trị lưu vào DB)
+  var REASONS = [
+    '计划内移转，状态正常',
+    '被人为私自遮挡或移位',
+    '货物/设备遮挡',
+    '人为故意破坏',
+    '其它(请在Remark备注)'
+  ];
 
-.pr-bar {
-  flex: 1;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-}
+  var I18N = {
+    zh: {
+      title: '处理进度', miniHint: '点击查看处理记录', popupTitle: '摄像头离线处理记录', all: '全部',
+      not_start: '未开始', ongoing: '处理中', close: '已关闭', unit: '台', no: 'No.', editCol: '✎', edit: '编辑',
+      cols: { nvr_ip: 'NVR IP', nvr_cameraid: '通道', name: '摄像头名称', ipaddress: '摄像头IP', offlineminute: '离线(分钟)',
+              offlinetime: '离线时间', insertdate: '记录时间', process_status: '处理状态', process_date: '处理日期',
+              process_user: '处理人', process_reason: '处理原因', process_remark: '处理备注' },
+      editTitle: '编辑处理记录', camera: '摄像头', status: '处理状态', reason: '处理原因', remark: '处理备注',
+      choose: '— 请选择 —', cancel: '取消', save: '保存', saving: '保存中…', saved: '保存成功',
+      needReason: '请选择处理原因', needRemark: '请填写处理备注', saveFail: '保存失败', loadFail: '加载失败', noData: '没有数据',
+      loading: '加载中…', loginAgain: '登录已过期，请重新登录'
+    },
+    vi: {
+      title: 'Tiến độ xử lý', miniHint: 'Bấm để xem bản ghi xử lý', popupTitle: 'Bản ghi xử lý camera offline', all: 'Tất cả',
+      not_start: 'Chưa làm', ongoing: 'Đang xử lý', close: 'Đã đóng', unit: 'camera', no: 'STT', editCol: '✎', edit: 'Sửa',
+      cols: { nvr_ip: 'NVR IP', nvr_cameraid: 'Kênh', name: 'Tên camera', ipaddress: 'IP camera', offlineminute: 'Offline (phút)',
+              offlinetime: 'Thời điểm offline', insertdate: 'Ngày ghi nhận', process_status: 'Trạng thái xử lý', process_date: 'Ngày xử lý',
+              process_user: 'Người xử lý', process_reason: 'Nguyên nhân', process_remark: 'Ghi chú' },
+      editTitle: 'Sửa bản ghi xử lý', camera: 'Camera', status: 'Trạng thái xử lý', reason: 'Nguyên nhân', remark: 'Ghi chú xử lý',
+      choose: '— Chọn —', cancel: 'Hủy', save: 'Lưu', saving: 'Đang lưu…', saved: 'Đã lưu',
+      needReason: 'Vui lòng chọn nguyên nhân', needRemark: 'Vui lòng nhập ghi chú xử lý', saveFail: 'Lưu thất bại', loadFail: 'Tải thất bại', noData: 'Không có dữ liệu',
+      loading: 'Đang tải…', loginAgain: 'Phiên đăng nhập hết hạn, vui lòng đăng nhập lại'
+    },
+    en: {
+      title: 'Handling progress', miniHint: 'Click to view handling records', popupTitle: 'Camera offline handling records', all: 'All',
+      not_start: 'Not Start', ongoing: 'Ongoing', close: 'Closed', unit: 'cams', no: 'No.', editCol: '✎', edit: 'Edit',
+      cols: { nvr_ip: 'NVR IP', nvr_cameraid: 'Channel', name: 'Camera', ipaddress: 'Camera IP', offlineminute: 'Offline (min)',
+              offlinetime: 'Offline time', insertdate: 'Recorded', process_status: 'Status', process_date: 'Processed',
+              process_user: 'By', process_reason: 'Reason', process_remark: 'Remark' },
+      editTitle: 'Edit handling record', camera: 'Camera', status: 'Status', reason: 'Reason', remark: 'Remark',
+      choose: '— Select —', cancel: 'Cancel', save: 'Save', saving: 'Saving…', saved: 'Saved',
+      needReason: 'Please select a reason', needRemark: 'Please enter a remark', saveFail: 'Save failed', loadFail: 'Load failed', noData: 'No data',
+      loading: 'Loading…', loginAgain: 'Session expired, please log in again'
+    }
+  };
 
-.pr-num {
-  font-size: calc(9px + 0.15vw);
-  font-weight: bold;
-  line-height: 1;
-  margin-bottom: 1px;
-}
+  var lang = 'zh';
+  try { lang = localStorage.getItem('lang') || 'zh'; } catch (e) { /* bỏ qua */ }
 
-.pr-fill {
-  display: block;
-  width: 70%;
-  min-height: 2px;
-  border-radius: 2px 2px 0 0;
-  transition: height 0.4s;
-}
+  var counts = { not_start: 0, ongoing: 0, close: 0 };
+  var rows = [], filter = 'not_start', built = false, editRow = null, reqSeq = 0;
+  var el = {};
 
-.pr-bar:hover .pr-fill {
-  filter: brightness(1.25);
-}
+  function T() { return I18N[lang] || I18N.en; }
+  function $(id) { return document.getElementById(id); }
+  function mk(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function statusInfo(value) {
+    var v = String(value || '').trim().toLowerCase();
+    for (var i = 0; i < STATUSES.length; i++) {
+      if (STATUSES[i].value.toLowerCase() === v) return STATUSES[i];
+    }
+    return null;
+  }
+  function total() { return (counts.not_start || 0) + (counts.ongoing || 0) + (counts.close || 0); }
 
-.pr-labels {
-  display: flex;
-  justify-content: space-between;
-  gap: 6px;
-  margin-top: 1px;
-}
+  /* ───────────── Biểu đồ mini ở góc phải ô camera ───────────── */
+  function buildMini() {
+    var card = document.querySelector('.card-camera');
+    if (!card || $('pr-mini')) return;
 
-.pr-lbl {
-  flex: 1;
-  text-align: center;
-  font-size: calc(7px + 0.1vw);
-  color: #aaa;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+    var box = mk('div', 'pr-mini'); box.id = 'pr-mini'; box.dataset.status = 'all';
+    box.innerHTML = '<div class="pr-mini-title"></div><div class="pr-bars"></div><div class="pr-labels"></div>';
+    var bars = box.querySelector('.pr-bars'), labels = box.querySelector('.pr-labels');
 
-/* ── Popup: nằm dưới hộp đăng nhập (#login-overlay z-index 300), form sửa nằm trên cùng ── */
-#pr-overlay { z-index: 200; }
-#pr-edit-overlay { z-index: 400; }
+    STATUSES.forEach(function (s) {
+      var b = mk('div', 'pr-bar'); b.dataset.status = s.key;
+      b.innerHTML = '<span class="pr-num" style="color:' + s.color + '">0</span>' +
+                    '<i class="pr-fill" style="background:' + s.color + '"></i>';
+      bars.appendChild(b);
+      var l = mk('span', 'pr-lbl'); l.dataset.status = s.key;
+      labels.appendChild(l);
+    });
 
-.pr-badge {
-  display: inline-block;
-  padding: 1px 10px;
-  border-radius: 10px;
-  font-size: 12px;
-  font-weight: bold;
-  color: #fff;
-  white-space: nowrap;
-}
+    box.addEventListener('click', function (e) {
+      var t = e.target.closest('[data-status]');
+      openPopup(t ? t.dataset.status : 'all');
+    });
+    card.appendChild(box);
+    el.mini = box;
+    renderMini();
+  }
 
-.pr-edit-btn {
-  background: #1e6fd9;
-  color: #fff;
-  border: none;
-  border-radius: 4px;
-  padding: 3px 9px;
-  cursor: pointer;
-  font-size: 14px;
-  line-height: 1;
-}
+  function renderMini() {
+    if (!el.mini) return;
+    var t = T(), max = Math.max(1, counts.not_start || 0, counts.ongoing || 0, counts.close || 0);
+    el.mini.querySelector('.pr-mini-title').textContent = t.title;
+    el.mini.title = t.miniHint;
+    STATUSES.forEach(function (s) {
+      var n = counts[s.key] || 0;
+      var bar = el.mini.querySelector('.pr-bar[data-status="' + s.key + '"]');
+      bar.querySelector('.pr-num').textContent = n;
+      bar.querySelector('.pr-fill').style.height = Math.round(2 + 16 * n / max) + 'px';
+      el.mini.querySelector('.pr-lbl[data-status="' + s.key + '"]').textContent = t[s.key];
+    });
+  }
 
-.pr-edit-btn:hover { background: #1a5bb0; }
+  function update(c) {
+    if (!c) return;
+    counts = {
+      not_start: Number(c.not_start) || 0,
+      ongoing: Number(c.ongoing) || 0,
+      close: Number(c.close) || 0
+    };
+    renderMini();
+    if (built && el.overlay.classList.contains('active')) renderFilters();
+  }
 
-.pr-table td { font-size: 12px; }
+  /* ───────────── Popup danh sách ───────────── */
+  function build() {
+    if (built) return; built = true;
 
-#pr-e-status,
-#pr-e-reason {
-  height: 36px;
-  resize: none;
-}
+    var o = mk('div', 'overlay'); o.id = 'pr-overlay';
+    o.innerHTML =
+      '<div class="modal">' +
+        '<div class="modal-header">' +
+          '<div style="display:flex;align-items:center;gap:20px;">' +
+            '<div class="modal-header-title" id="pr-title"></div>' +
+            '<button class="btn-download" id="pr-csv" type="button">Excel</button>' +
+          '</div>' +
+          '<button class="modal-close-btn" id="pr-x" type="button">&times;</button>' +
+        '</div>' +
+        '<div class="modal-body">' +
+          '<div class="section-header"><span class="section-count" id="pr-count">0</span></div>' +
+          '<div class="camera-filter-bar" id="pr-filters"></div>' +
+          '<div id="pr-table"></div>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(o);
+
+    var e = mk('div', 'overlay'); e.id = 'pr-edit-overlay';
+    e.innerHTML =
+      '<div class="modal edit-modal">' +
+        '<div class="modal-header"><div class="modal-header-title" id="pr-e-title"></div>' +
+          '<button class="modal-close-btn" id="pr-e-x" type="button">&times;</button></div>' +
+        '<div class="modal-body edit-modal-body">' +
+          '<div class="edit-camera-info-box"><div class="edit-camera-info-text" id="pr-e-info"></div></div>' +
+          '<div class="edit-field-group"><label class="edit-field-label" id="pr-e-l-status"></label>' +
+            '<select id="pr-e-status" class="edit-textarea"></select></div>' +
+          '<div class="edit-field-group"><label class="edit-field-label" id="pr-e-l-reason"></label>' +
+            '<select id="pr-e-reason" class="edit-textarea"></select></div>' +
+          '<div class="edit-field-group"><label class="edit-field-label" id="pr-e-l-remark"></label>' +
+            '<textarea id="pr-e-remark" rows="3" class="edit-textarea" maxlength="500"></textarea></div>' +
+          '<div class="edit-btn-row">' +
+            '<button type="button" class="edit-btn edit-btn-cancel" id="pr-e-cancel"></button>' +
+            '<button type="button" class="edit-btn edit-btn-save" id="pr-e-save"></button>' +
+          '</div>' +
+          '<div class="edit-status-msg" id="pr-e-msg"></div>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(e);
+
+    el.overlay = o; el.editOverlay = e;
+    el.title = $('pr-title'); el.count = $('pr-count'); el.filters = $('pr-filters'); el.table = $('pr-table');
+    el.eInfo = $('pr-e-info'); el.eStatus = $('pr-e-status'); el.eReason = $('pr-e-reason');
+    el.eRemark = $('pr-e-remark'); el.eSave = $('pr-e-save'); el.eMsg = $('pr-e-msg');
+
+    $('pr-x').onclick = closePopup;
+    $('pr-csv').onclick = exportCsv;
+    $('pr-e-x').onclick = closeEdit;
+    $('pr-e-cancel').onclick = closeEdit;
+    el.eSave.onclick = save;
+
+    el.filters.addEventListener('click', function (ev) {
+      var b = ev.target.closest('[data-filter]');
+      if (!b) return;
+      filter = b.dataset.filter;
+      load();
+    });
+    el.table.addEventListener('click', function (ev) {
+      var b = ev.target.closest('.pr-edit-btn');
+      if (!b) return;
+      var r = rows[Number(b.dataset.i)];
+      if (!r) return;
+      requireAuth(function () { openEdit(r); });
+    });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Escape') return;
+      if (el.editOverlay.classList.contains('active')) closeEdit();
+      else if (el.overlay.classList.contains('active')) closePopup();
+    });
+
+    applyLabels();
+  }
+
+  function applyLabels() {
+    if (!built) return;
+    var t = T();
+    el.title.textContent = t.popupTitle;
+    $('pr-e-title').textContent = t.editTitle;
+    $('pr-e-l-status').textContent = t.status;
+    $('pr-e-l-reason').textContent = t.reason;
+    $('pr-e-l-remark').textContent = t.remark;
+    $('pr-e-cancel').textContent = t.cancel;
+    el.eSave.textContent = '💾 ' + t.save;
+  }
+
+  function openPopup(status) {
+    build();
+    filter = (status === 'all' || statusInfoByKey(status)) ? status : 'not_start';
+    el.overlay.classList.add('active');
+    load();
+  }
+  function statusInfoByKey(k) {
+    for (var i = 0; i < STATUSES.length; i++) if (STATUSES[i].key === k) return STATUSES[i];
+    return null;
+  }
+  function closePopup() {
+    if (!built) return;
+    closeEdit();
+    el.overlay.classList.remove('active');
+    if (typeof window.resetLogin === 'function') window.resetLogin();   // giống popup camera: đóng là đăng xuất
+  }
+
+  function load() {
+    var seq = ++reqSeq, t = T();
+    renderFilters();
+    el.table.innerHTML = '<div style="padding:24px;text-align:center;color:#aaa">' + esc(t.loading) + '</div>';
+    return fetch(API + '/list?status=' + encodeURIComponent(filter), { credentials: 'same-origin' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (j) {
+        if (seq !== reqSeq) return;
+        if (!j.success) throw new Error(j.message || 'error');
+        rows = j.rows || [];
+        if (j.counts) update(j.counts);
+        renderFilters(); renderTable();
+      })
+      .catch(function (err) {
+        if (seq !== reqSeq) return;
+        el.table.innerHTML = '<div style="padding:24px;text-align:center;color:#ff4d4f">' +
+          esc(t.loadFail) + ': ' + esc(err.message) + '</div>';
+      });
+  }
+
+  function renderFilters() {
+    if (!built) return;
+    var t = T();
+    el.filters.innerHTML = '';
+    var items = [{ key: 'all', label: t.all, n: total() }];
+    STATUSES.forEach(function (s) { items.push({ key: s.key, label: t[s.key], n: counts[s.key] || 0 }); });
+    items.forEach(function (it) {
+      var b = mk('button', 'btn-filter' + (filter === it.key ? ' active' : ''));
+      b.type = 'button'; b.dataset.filter = it.key;
+      b.innerHTML = esc(it.label) + ' <span class="filter-count">' + it.n + '</span>';
+      el.filters.appendChild(b);
+    });
+  }
+
+  function badge(value) {
+    var s = statusInfo(value);
+    if (!s) return esc(value);
+    return '<span class="pr-badge" style="background:' + s.color + '">' + esc(T()[s.key]) + '</span>';
+  }
+
+  function renderTable() {
+    var t = T();
+    el.count.textContent = rows.length + ' ' + t.unit;
+    var html = '<table class="detail-table pr-table"><thead><tr><th>' + esc(t.no) + '</th>' +
+      COL_KEYS.map(function (k) { return '<th>' + esc(t.cols[k]) + '</th>'; }).join('') +
+      '<th>' + esc(t.editCol) + '</th></tr></thead><tbody>';
+
+    if (!rows.length) {
+      html += '<tr><td colspan="' + (COL_KEYS.length + 2) + '" style="text-align:center">' + esc(t.noData) + '</td></tr>';
+    } else {
+      html += rows.map(function (r, i) {
+        return '<tr><td>' + (i + 1) + '</td>' +
+          COL_KEYS.map(function (k) {
+            return '<td>' + (k === 'process_status' ? badge(r[k]) : esc(r[k])) + '</td>';
+          }).join('') +
+          '<td><button type="button" class="pr-edit-btn" data-i="' + i + '" title="' + esc(t.edit) + '">' + esc(t.editCol) + '</button></td></tr>';
+      }).join('');
+    }
+    el.table.innerHTML = html + '</tbody></table>';
+  }
+
+  function exportCsv() {
+    if (!rows.length) return;
+    var t = T();
+    var csv = '\uFEFF' + [t.no].concat(COL_KEYS.map(function (k) { return t.cols[k]; })).join(',') + '\n';
+    rows.forEach(function (r, i) {
+      csv += [i + 1].concat(COL_KEYS.map(function (k) { return r[k]; })).map(function (v) {
+        return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+      }).join(',') + '\n';
+    });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    a.download = 'Export_camera_process_' + filter + '.csv';
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 30000);
+  }
+
+  /* ───────────── Đăng nhập + chỉnh sửa ───────────── */
+  function requireAuth(cb) {
+    if (typeof window.requireLogin === 'function') window.requireLogin(cb);
+    else alert('Login is not available');
+  }
+  function token() { return typeof window.getAuthToken === 'function' ? window.getAuthToken() : ''; }
+
+  function fillSelect(sel, items, current, withBlank) {
+    sel.innerHTML = '';
+    if (withBlank) sel.appendChild(new Option(T().choose, ''));
+    items.forEach(function (it) { sel.appendChild(new Option(it.label, it.value)); });
+    sel.value = current;
+    if (sel.value !== current) sel.value = withBlank ? '' : items[0].value;
+  }
+
+  function openEdit(r) {
+    var t = T();
+    editRow = r;
+    var s = statusInfo(r.process_status);
+    fillSelect(el.eStatus, STATUSES.map(function (x) { return { label: t[x.key], value: x.value }; }),
+               s ? s.value : STATUSES[0].value, false);
+    var reasons = REASONS.slice();
+    if (r.process_reason && reasons.indexOf(r.process_reason) < 0) reasons.push(r.process_reason);   // giữ giá trị cũ nếu không nằm trong danh sách
+    fillSelect(el.eReason, reasons.map(function (x) { return { label: x, value: x }; }), r.process_reason || '', true);
+    el.eRemark.value = r.process_remark || '';
+    el.eInfo.innerHTML = esc(t.camera) + ': <b style="color:#fff">' + esc(r.name) + '</b><br>' +
+      'IP: <b style="color:#fff">' + esc(r.ipaddress) + '</b> | NVR: <b style="color:#fff">' + esc(r.nvr_ip) + ' | ' + esc(r.nvr_cameraid) + '</b>';
+    el.eMsg.textContent = '';
+    applyLabels();
+    el.editOverlay.classList.add('active');
+  }
+  function closeEdit() {
+    if (!built) return;
+    el.editOverlay.classList.remove('active');
+    editRow = null;
+  }
+  function msg(text, color) { el.eMsg.style.color = color; el.eMsg.textContent = text; }
+
+  function save() {
+    var t = T(), r = editRow;
+    if (!r) return;
+    var status = el.eStatus.value, reason = el.eReason.value.trim(), remark = el.eRemark.value.trim();
+    if (!reason) { msg(t.needReason, '#ff4d4f'); return; }
+    if (!remark) { msg(t.needRemark, '#ff4d4f'); return; }
+
+    msg(t.saving, '#aaa');
+    el.eSave.disabled = true;
+    fetch(API + '/update', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-Auth-Token': token() },
+      body: JSON.stringify({
+        nvr_ip: r.nvr_ip, nvr_cameraid: r.nvr_cameraid, name: r.name, ipaddress: r.ipaddress,
+        process_status: status, process_reason: reason, process_remark: remark
+      })
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (body) { return { code: res.status, body: body }; });
+    }).then(function (x) {
+      if (x.code === 401) {                       // token hết hạn -> đăng nhập lại rồi mở lại form
+        if (typeof window.resetLogin === 'function') window.resetLogin();
+        closeEdit();
+        alert(t.loginAgain);
+        requireAuth(function () { openEdit(r); });
+        return;
+      }
+      if (x.body && x.body.success) {
+        msg(t.saved, '#4caf50');
+        load();
+        setTimeout(closeEdit, 700);
+      } else {
+        msg((x.body && x.body.message) || t.saveFail, '#ff4d4f');
+      }
+    }).catch(function (err) {
+      msg(t.saveFail + ': ' + err.message, '#ff4d4f');
+    }).then(function () { el.eSave.disabled = false; });
+  }
+
+  /* ───────────── Khởi tạo / API công khai ───────────── */
+  function setLang(l) {
+    lang = l;
+    renderMini();
+    if (built) {
+      applyLabels();
+      renderFilters();
+      if (el.overlay.classList.contains('active')) renderTable();
+    }
+  }
+
+  function init() { buildMini(); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+
+  window.ProcessPanel = { update: update, setLang: setLang, open: openPopup };
+})();
