@@ -1,248 +1,581 @@
-import os
-import time
-from datetime import datetime
+<!DOCTYPE html>
+<html lang="en">
 
-import pandas as pd
-import requests
-from flask import Flask, render_template, request, jsonify, session
-from itsdangerous import URLSafeTimedSerializer, BadSignature
-from sqlalchemy import text
-from werkzeug.middleware.proxy_fix import ProxyFix
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Camera Offline Record</title>
+    <!-- <link rel="icon" type="image/png" href="{{ url_for('static', filename='OT4.png') }}?v=1">-->
 
-from database import engine
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap.min.css') }}">
 
-app = Flask(__name__)
-# Chạy sau nginx tại /camera_offline/: tin các header X-Forwarded-* (For, Proto, Host, Prefix)
-# để url_for() sinh đúng /camera_offline/static/... và /camera_offline/api/...
-app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
-app.secret_key = os.environ.get("FLASK_SECRET_KEY", "WVN_PORTAL_2026")
+    <link rel="stylesheet" href="{{ url_for('static', filename='fontawesome/css/all.min.css') }}">
 
-# Trang được nhúng trong iframe của dashboard:
-#  - Cùng domain (khuyên dùng, reverse proxy): để mặc định (Lax)
-#  - Khác domain / site: SESSION_SAMESITE=None và SESSION_SECURE=1 (bắt buộc https)
-app.config.update(
-    SESSION_COOKIE_HTTPONLY=True,
-    SESSION_COOKIE_SAMESITE=os.environ.get("SESSION_SAMESITE", "Lax"),
-    SESSION_COOKIE_SECURE=os.environ.get("SESSION_SECURE", "0") == "1",
-)
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 
-# Đăng nhập dùng chung LDAP với server Node (server.js -> POST /api/login)
-NODE_LOGIN_URL = os.environ.get("NODE_LOGIN_URL", "http://localhost:3000/api/login")
-SESSION_TTL_SEC = 30 * 60
+    <style>
+        .status-filter { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+        /* Embedded in the dashboard popup: compact, table scrolls inside the frame */
+        body.embed .container-fluid { padding-top: 8px !important; }
+        body.embed .table-container { overflow: auto; max-height: calc(100vh - 90px); }
+        .login-error { color: #dc3545; font-size: 13px; min-height: 18px; margin-top: 8px; }
+    </style>
+</head>
 
-TABLE = "itsec_camera_offline_record"
-STATUSES = ["Not Start", "Ongoing", "Close"]
+<body class="{{ 'embed' if embed else '' }}">
+    <!-- Main -->
+    <div class="container-fluid pt-3">
 
+        {% if not embed %}
+        <h1 id="page-title">{{ table_title }}</h1>
+        {% endif %}
+        <div class="card-panel">
 
-# Token ky so (khong phu thuoc cookie): tra ve khi dang nhap, trinh duyet gui lai qua header X-Auth-Token.
-# Dung duoc ca khi cookie session bi chan / bi trung ten / bi mat khi nhung trong iframe.
-auth_serializer = URLSafeTimedSerializer(app.secret_key, salt="camera-offline-auth")
+            <div id="messageBox"></div>
 
+            {# Status filter (counts come from the DB) #}
+            {% set base = '?embed=1&' if embed else '?' %}
+            <div class="status-filter">
+                <a class="btn btn-sm {{ 'btn-primary' if status == 'all' else 'btn-outline-primary' }}"
+                    href="{{ base }}status=all">
+                    All <span class="badge bg-light text-dark">{{ counts_total }}</span>
+                </a>
+                {% for s in statuses %}
+                <a class="btn btn-sm {{ 'btn-primary' if status == s else 'btn-outline-primary' }}"
+                    href="{{ base }}status={{ s | urlencode }}">
+                    {{ s }} <span class="badge bg-light text-dark">{{ counts[s] }}</span>
+                </a>
+                {% endfor %}
+            </div>
+            <hr>
 
-def user_from_request():
-    """Nguoi dung hop le: uu tien token trong header, neu khong co thi dung cookie session."""
-    token = request.headers.get("X-Auth-Token", "").strip()
-    if token:
-        try:
-            data = auth_serializer.loads(token, max_age=SESSION_TTL_SEC)
-            if data.get("user"):
-                return data["user"]
-        except BadSignature:
-            pass
-    return current_user()
+            <div class="table-container">
 
+                <table id="dataTable" class="table table-hover custom-table">
 
-def current_user():
-    """Trả về username nếu phiên đăng nhập còn hạn (30 phút, gia hạn khi còn dùng)."""
-    user = session.get("user")
-    login_at = session.get("login_at", 0)
-    if not user or time.time() - login_at > SESSION_TTL_SEC:
-        session.clear()
-        return None
-    session["login_at"] = time.time()
-    return user
+                    <thead>
 
+                        <tr>
+                            <th class="id-col">
+                                ID
+                            </th>
+                            {% for col in columns %}
 
-def status_counts():
-    sql = text(f"""
-        SELECT process_status, COUNT(*) AS total
-        FROM {TABLE}
-        WHERE process_status IN ('Not Start', 'Ongoing', 'Close')
-        GROUP BY process_status
-    """)
-    out = {s: 0 for s in STATUSES}
-    with engine.connect() as conn:
-        for row in conn.execute(sql):
-            if row[0] in out:
-                out[row[0]] = int(row[1])
-    return out
+                            <th>
+                                {{ col }}
+                                <i class="fa-solid fa-sort sort-icon"></i>
+                            </th>
+
+                            {% endfor %}
+                            <th class="action-col">Action</th>
+
+                        </tr>
+
+                    </thead>
 
 
-@app.route('/')
-def camera_offline():
-    # status: 'Not Start' | 'Ongoing' | 'Close' | 'all' (3 trạng thái) | không truyền (hiện toàn bộ như trước)
-    status = request.args.get('status', '').strip()
-    embed = request.args.get('embed') == '1'
+                    <tbody>
 
-    where, params = "", {}
-    if status in STATUSES:
-        where, params = "WHERE process_status = :status", {"status": status}
-    elif status == 'all':
-        where = "WHERE process_status IN ('Not Start', 'Ongoing', 'Close')"
-    else:
-        status = ''
+                        {% for row in rows %}
 
-    sql = f"""
-    SELECT
-        nvr_ip,
-        nvr_cameraid,
-        name,
-        ipaddress,
-        status,
-        offlineminute,
-        offlinetime,
-        onlinetime,
-        trandate,
-        updatedate,
-        remark,
-        excludecamera,
-        excludecreatedate,
-        excludeupdatedate,
-        insertdate,
-        process_status,
-        process_date,
-        process_user,
-        process_reason,
-        process_remark
-    FROM {TABLE}
-    {where}
-    ORDER BY insertdate DESC
-    """
+                        <tr>
+                            <td class="id-col">
+                                {{ loop.index }}
+                            </td>
+                            {% for cell in row %}
+                            <td>
+                                {% if cell in ['NaT', 'None', 'NULL', 'nan'] %}
+                                {% else %}
+                                {{ cell }}
+                                {% endif %}
+                            </td>
+                            {% endfor %}
 
-    with engine.connect() as conn:
-        df = pd.read_sql(text(sql), conn, params=params)
-    df = df.astype(object).where(pd.notnull(df), '')
-    columns = list(df.columns)
-    db_columns = list(df.columns)
-    rows = df.values.tolist()
+                            <td class="action-col">
+                                <button class="btn btn-sm btn-warning btnEditRow" title="Edit">
+                                    <i class="fa fa-pen"></i>
+                                </button>
+                            </td>
 
-    counts = status_counts()
+                        </tr>
 
-    return render_template(
-        "camera_offline_record.html",
-        table_title="Camera Offline Record",
-        columns=columns,
-        db_columns=db_columns,
-        rows=rows,
-        total_records=len(rows),
-        page=1,
-        page_size=len(rows),
-        total_pages=1,
-        query_params={},
-        embed=embed,
-        status=status,
-        statuses=STATUSES,
-        counts=counts,
-        counts_total=sum(counts.values()),
-        user=current_user(),
-        logged_in=bool(current_user()),
-    )
+                        {% endfor %}
 
+                    </tbody>
 
-# ---------------------------------------------------------------------------
-# Đăng nhập: chuyển tiếp sang server Node (LDAP) -> giống đăng nhập ở dashboard
-# ---------------------------------------------------------------------------
-@app.route('/api/login', methods=['POST'])
-def api_login():
-    data = request.get_json(silent=True) or {}
-    username = str(data.get('username') or '').strip()
-    password = str(data.get('password') or '')
+                </table>
 
-    if not username or not password:
-        return jsonify({"success": False, "message": "Missing username or password"}), 400
+            </div>
 
-    try:
-        r = requests.post(
-            NODE_LOGIN_URL,
-            json={"username": username, "password": password},
-            timeout=15,
-        )
-        body = r.json()
-    except Exception as e:
-        return jsonify({"success": False, "message": f"Cannot reach login service: {e}"}), 502
+        </div>
 
-    if r.ok and body.get("success"):
-        # Ma nhan vien: uu tien empid do server Node tra ve (dung theo DB), khong co thi dung username da nhap
-        empid = str(((body.get("user") or {}).get("empid")) or username).strip()
-        session.clear()
-        session["user"] = empid
-        session["login_at"] = time.time()
-        token = auth_serializer.dumps({"user": empid})
-        return jsonify({"success": True, "username": empid, "token": token})
+        <script src="{{ url_for('static', filename='js/jquery-3.7.1.min.js') }}"></script>
 
-    code = r.status_code if r.status_code in (400, 401, 403) else 401
-    return jsonify({"success": False, "message": body.get("message", "Login failed")}), code
+        <script src="{{ url_for('static', filename='js/bootstrap.bundle.min.js') }}"></script>
 
+        <script src="{{ url_for('static', filename='js/jquery.dataTables.min.js') }}"></script>
 
-@app.route('/api/logout', methods=['POST'])
-def api_logout():
-    session.clear()
-    return jsonify({"success": True})
+        <script src="{{ url_for('static', filename='js/dataTables.bootstrap5.min.js') }}"></script>
 
+        <script>
+            // ===== Login (shared LDAP with the dashboard) =====
+            var LOGGED_IN = {{ 'true' if logged_in else 'false' }};
+            var CURRENT_USER = {{ (user or '') | tojson }};   // employee id of the logged-in user
+            var AUTH_TOKEN = '';
+            // Token + user are kept in sessionStorage so they survive page reloads (cookie-independent login)
+            try {
+                AUTH_TOKEN = sessionStorage.getItem('pr_token') || '';
+                if (!CURRENT_USER) CURRENT_USER = sessionStorage.getItem('pr_user') || '';
+            } catch (e) { /* storage not available */ }
+            if (AUTH_TOKEN) LOGGED_IN = true;
 
-# ---------------------------------------------------------------------------
-# Sửa bản ghi: bắt buộc đã đăng nhập, ghi tên người xử lý vào process_user
-# ---------------------------------------------------------------------------
-@app.route('/edit_camera_offline', methods=['POST'])
-def edit_camera_offline():
-    user = user_from_request()
-    if not user:
-        app.logger.warning(
-            "edit_camera_offline 401: co_token=%s co_cookie_session=%s",
-            bool(request.headers.get("X-Auth-Token")), "session" in request.cookies)
-        return jsonify({"success": False, "message": "Login required", "code": "LOGIN_REQUIRED"}), 401
+            function saveAuth(token, user) {
+                AUTH_TOKEN = token || '';
+                try {
+                    sessionStorage.setItem('pr_token', AUTH_TOKEN);
+                    sessionStorage.setItem('pr_user', user || '');
+                } catch (e) { /* ignore */ }
+            }
+            function clearAuth() {
+                AUTH_TOKEN = '';
+                CURRENT_USER = '';
+                LOGGED_IN = false;
+                try {
+                    sessionStorage.removeItem('pr_token');
+                    sessionStorage.removeItem('pr_user');
+                } catch (e) { /* ignore */ }
+            }
+            var URL_LOGIN = "{{ url_for('api_login') }}";
+            var URL_LOGOUT = "{{ url_for('api_logout') }}";
+            var URL_EDIT = "{{ url_for('edit_camera_offline') }}";
+            var pendingAfterLogin = null;
 
-    data = request.get_json(silent=True) or {}
+            function notifyParent(type) {
+                if (window.parent && window.parent !== window) {
+                    window.parent.postMessage({ type: type }, '*');
+                }
+            }
 
-    if data.get("process_status") not in STATUSES:
-        return jsonify({"success": False, "message": "Invalid Process Status."})
-    if not data.get("process_reason") or not str(data.get("process_reason")).strip():
-        return jsonify({"success": False, "message": "Process Reason is required."})
-    if not data.get("process_remark") or not str(data.get("process_remark")).strip():
-        return jsonify({"success": False, "message": "Process Remark is required."})
+            // Dashboard closes the popup -> log out
+            window.addEventListener('message', function (e) {
+                if (e.data && e.data.type === 'logout') {
+                    fetch(URL_LOGOUT, { method: 'POST', credentials: 'same-origin' });
+                    clearAuth();
+                }
+            });
 
-    with engine.begin() as conn:
-        result = conn.execute(text(f"""
-            UPDATE {TABLE}
-            SET
-                process_status = :process_status,
-                process_date = :process_date,
-                process_user = :process_user,
-                process_reason = :process_reason,
-                process_remark = :process_remark
-            WHERE
-                nvr_ip = :nvr_ip
-                AND nvr_cameraid = :nvr_cameraid
-                AND name = :name
-                AND ipaddress = :ipaddress
-        """), {
-            "process_status": data.get("process_status"),
-            "process_date": datetime.now(),
-            "process_user": user,   # ma nhan vien dang dang nhap (lay tu session, khong lay tu client)
-            "process_reason": data.get("process_reason"),
-            "process_remark": data.get("process_remark"),
-            "nvr_ip": data.get("nvr_ip"),
-            "nvr_cameraid": data.get("nvr_cameraid"),
-            "name": data.get("name"),
-            "ipaddress": data.get("ipaddress"),
-        })
+            function cleanupModal() {
+                document.querySelectorAll(".modal-backdrop").forEach(el => el.remove());
+                if (!document.querySelector(".modal.show")) {
+                    document.body.classList.remove("modal-open");
+                    document.body.style = "";
+                }
+            }
 
-    if result.rowcount == 0:
-        return jsonify({"success": False, "message": "Record not found."})
+            function requireLogin(cb) {
+                if (LOGGED_IN) { cb(); return; }
+                pendingAfterLogin = cb;
+                document.getElementById("loginUser").value = "";
+                document.getElementById("loginPass").value = "";
+                document.getElementById("loginError").textContent = "";
+                bootstrap.Modal.getOrCreateInstance(document.getElementById("loginModal")).show();
+                setTimeout(function () { document.getElementById("loginUser").focus(); }, 300);
+            }
 
-    return jsonify({"success": True})
+            async function submitLogin() {
+                const username = document.getElementById("loginUser").value.trim();
+                const password = document.getElementById("loginPass").value;
+                const errEl = document.getElementById("loginError");
+                const btn = document.getElementById("btnLoginSubmit");
 
+                if (!username || !password) {
+                    errEl.textContent = "Please fill username | password";
+                    return;
+                }
 
-if __name__ == "__main__":
-    # Chỉ để chạy thử: production dùng gunicorn (xem hướng dẫn). Cổng 5000 đã bị app monitorcamera dùng.
-    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5002)), debug=True)
+                btn.disabled = true;
+                errEl.textContent = "";
+                try {
+                    const response = await fetch(URL_LOGIN, {
+                        method: "POST",
+                        credentials: "same-origin",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ username: username, password: password })
+                    });
+                    const result = await response.json();
+
+                    if (response.ok && result.success) {
+                        LOGGED_IN = true;
+                        CURRENT_USER = result.username || username;
+                        saveAuth(result.token || '', CURRENT_USER);
+                        const modalEl = document.getElementById("loginModal");
+                        // Wait until the login box is fully closed before opening the edit form
+                        modalEl.addEventListener("hidden.bs.modal", function once() {
+                            modalEl.removeEventListener("hidden.bs.modal", once);
+                            cleanupModal();
+                            const cb = pendingAfterLogin;
+                            pendingAfterLogin = null;
+                            if (cb) cb();
+                        });
+                        bootstrap.Modal.getInstance(modalEl).hide();
+                    } else {
+                        errEl.textContent = result.message || "Login failed!";
+                        document.getElementById("loginPass").value = "";
+                        document.getElementById("loginPass").focus();
+                    }
+                } catch (err) {
+                    errEl.textContent = "Connect Server Error!";
+                } finally {
+                    btn.disabled = false;
+                }
+            }
+
+            document.addEventListener("DOMContentLoaded", function () {
+                document.getElementById("btnLoginSubmit").addEventListener("click", submitLogin);
+                document.getElementById("loginPass").addEventListener("keydown", function (e) {
+                    if (e.key === "Enter") submitLogin();
+                });
+            });
+        </script>
+
+        <script>
+
+            document.addEventListener("DOMContentLoaded", function () {
+                function showMessage(message, type) {
+
+                    const msgBox =
+                        document.getElementById("messageBox");
+
+                    msgBox.innerHTML = `
+        <div class="alert alert-${type} alert-dismissible fade show"
+             role="alert">
+
+            ${message}
+
+            <button
+                type="button"
+                class="btn-close"
+                data-bs-dismiss="alert">
+            </button>
+
+        </div>
+    `;
+
+                    setTimeout(() => {
+
+                        msgBox.innerHTML = "";
+
+                    }, 30000);
+
+                }
+                // EDIT
+
+                let modalMode = "edit";
+
+                function openEditModal(tr) {
+                    modalMode = "edit";
+                    window.oldExceptionType = "";
+                    document.querySelector(
+                        "#editModal .modal-title"
+                    ).innerText = "Edit Record";
+
+                    document.getElementById(
+                        "btnModalSave"
+                    ).innerText = "Update";
+                    const modalEl = document.getElementById("editModal");
+                    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+                    modal.show();
+
+                    const cells = $(tr).find("td");
+
+                    document
+                        .querySelectorAll("#editModal .modal-field")
+                        .forEach(field => {
+
+                            const idx = parseInt(field.dataset.column) + 1;
+
+                            if (cells[idx]) {
+
+                                let value = cells[idx].innerText.trim();
+
+                                if (
+                                    value === "None" ||
+                                    value === "NULL" ||
+                                    value === "null" ||
+                                    value === "NaT"
+                                ) {
+                                    value = "";
+                                }
+
+                                field.value = value;
+
+                                if (field.tagName === "SELECT") {
+                                    $(field).val(value).trigger("change");
+                                }
+                            }
+                        });
+
+                    // Auto fill process_user = employee id of the logged-in user (saved on Update)
+                    const puField = document.querySelector('#editModal .modal-field[data-name="process_user"]');
+                    if (puField) puField.value = CURRENT_USER;
+                }
+
+                // Click edit -> must log in first
+                $(document).on(
+                    "click",
+                    ".btnEditRow",
+                    function () {
+                        const tr = $(this).closest("tr")[0];
+                        requireLogin(function () { openEditModal(tr); });
+                    }
+                );
+                document.getElementById("editModal")
+                    .addEventListener(
+                        "hidden.bs.modal",
+                        function () {
+
+                            document
+                                .querySelectorAll(".modal-backdrop")
+                                .forEach(el => el.remove());
+
+                            document.body.classList.remove("modal-open");
+
+                            document.body.style = "";
+                        }
+                    );
+                document.getElementById("btnModalSave")
+                    ?.addEventListener("click", async function () {
+
+                        const data = {};
+
+                        document
+                            .querySelectorAll("#editModal .modal-field")
+                            .forEach(input => {
+
+                                data[input.dataset.name] = input.value;
+
+                            });
+
+                        if (!data.nvr_ip || !data.nvr_cameraid) {
+
+                            alert("Invalid Record");
+                            return;
+
+                        }
+                        if (!data.process_reason || data.process_reason.trim() === "") {
+
+                            alert("Process Reason is required.");
+                            return;
+
+                        }
+                        if (!data.process_remark || data.process_remark.trim() === "") {
+
+                            alert("Process Remark is required.");
+                            return;
+
+                        }
+
+                        const response = await fetch(
+                            URL_EDIT,
+                            {
+                                method: "POST",
+                                credentials: "same-origin",
+                                headers: {
+                                    "Content-Type": "application/json",
+                                    "X-Auth-Token": AUTH_TOKEN
+                                },
+                                body: JSON.stringify(data)
+                            }
+                        );
+
+                        const result = await response.json();
+
+                        if (response.status === 401) {
+                            // Session expired -> log in again
+                            clearAuth();
+                            alert("Session expired, please log in again.");
+                            bootstrap.Modal.getInstance(document.getElementById("editModal")).hide();
+                            return;
+                        }
+
+                        if (result.success) {
+
+                            alert("Update Success");
+
+                            notifyParent("process-updated");
+
+                            bootstrap.Modal
+                                .getInstance(
+                                    document.getElementById("editModal")
+                                )
+                                .hide();
+
+                            location.reload();
+
+                        } else {
+
+                            alert(result.message);
+
+                        }
+
+                    });
+
+            });
+
+        </script>
+        <script>
+
+            $(document).ready(function () {
+
+                document
+                    .querySelectorAll('[data-bs-toggle="tooltip"]')
+                    .forEach(el => {
+                        bootstrap.Tooltip.getOrCreateInstance(el);
+                    });
+
+                $('#dataTable').on('draw.dt', function () {
+
+                    document
+                        .querySelectorAll('[data-bs-toggle="tooltip"]')
+                        .forEach(el => {
+
+                            bootstrap.Tooltip.getOrCreateInstance(el);
+
+                        });
+
+                });
+
+            });
+
+        </script>
+
+        <!-- Login Modal (LDAP login, shared with the dashboard) -->
+        <div class="modal fade" id="loginModal" tabindex="-1">
+            <div class="modal-dialog modal-dialog-centered" style="max-width:360px;">
+                <div class="modal-content">
+                    <div class="modal-header bg-primary text-white">
+                        <h5 class="modal-title">&#128274; Login</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label" for="loginUser">Username</label>
+                            <input type="text" id="loginUser" class="form-control" autocomplete="username">
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label" for="loginPass">Password</label>
+                            <input type="password" id="loginPass" class="form-control" autocomplete="current-password">
+                        </div>
+                        <div id="loginError" class="login-error"></div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="button" id="btnLoginSubmit" class="btn btn-primary">Login</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal fade" id="editModal" tabindex="-1">
+
+            <div class="modal-dialog modal-lg modal-dialog-scrollable">
+
+                <div class="modal-content">
+
+                    <div class="modal-header bg-primary text-white">
+
+                        <h5 class="modal-title">
+                            Edit Record
+                        </h5>
+
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal">
+                        </button>
+
+                    </div>
+                    <div class="modal-body">
+                        <div class="row">
+
+                            {% for col in db_columns %}
+
+                            <div class="col-md-4 mb-3">
+
+                                <label class="form-label">
+                                    {{ col }}
+                                </label>
+
+                                {% if col == 'process_status' %}
+
+                                <select class="form-select modal-field" data-column="{{ loop.index0 }}"
+                                    data-name="{{ col }}">
+                                    <option value="Not Start">Not Start</option>
+                                    <option value="Ongoing">Ongoing</option>
+                                    <option value="Close">Close</option>
+                                </select>
+                                {% elif col == 'process_reason' %}
+
+                                <select class="form-select modal-field" data-column="{{ loop.index0 }}"
+                                    data-name="{{ col }}">
+                                    <option value=""></option>
+                                    <option value="&#35745;&#21010;&#20869;&#31227;&#36716;&#65292;&#29366;&#24577;&#27491;&#24120;">&#35745;&#21010;&#20869;&#31227;&#36716;&#65292;&#29366;&#24577;&#27491;&#24120;</option>
+                                    <option value="&#34987;&#20154;&#20026;&#31169;&#33258;&#36974;&#25377;&#25110;&#31227;&#20301;">&#34987;&#20154;&#20026;&#31169;&#33258;&#36974;&#25377;&#25110;&#31227;&#20301;</option>
+                                    <option value="&#36135;&#29289;/&#35774;&#22791;&#36974;&#25377;">&#36135;&#29289;/&#35774;&#22791;&#36974;&#25377;</option>
+                                    <option value="&#20154;&#20026;&#25925;&#24847;&#30772;&#22351;">&#20154;&#20026;&#25925;&#24847;&#30772;&#22351;</option>
+                                    <option value="&#20854;&#23427;(&#35831;&#22312;Remark&#22791;&#27880;)">&#20854;&#23427;(&#35831;&#22312;Remark&#22791;&#27880;)</option>
+                                </select>
+                                {% elif col == 'process_remark' %}
+
+                                <input type="text" class="form-control modal-field" data-column="{{ loop.index0 }}"
+                                    data-name="process_remark">
+                                {% else %}
+
+                                <input type="text" class="form-control modal-field readonly-field"
+                                    data-column="{{ loop.index0 }}" data-name="{{ col }}" readonly>
+
+                                {% endif %}
+
+                            </div>
+
+                            {% endfor %}
+
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+
+                            Cancel
+
+                        </button>
+
+                        <button type="button" id="btnModalSave" class="btn btn-primary">
+
+                            Update
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+        <script>
+            let table;
+            $(function () {
+
+                table = $('#dataTable').DataTable({
+                    ordering: true,
+                    searching: false,
+                    paging: false,
+                    info: false,
+                    lengthChange: false
+                });
+
+            });
+        </script>
+
+</body>
+
+</html>
