@@ -1,555 +1,73 @@
-<!DOCTYPE html>
-<html lang="en">
+Vậy bạn không cần `ecosystem.config.js`. Node đang chạy ở cổng 3000 chỉ cần restart để nhận `server.js` mới, còn Flask thì chạy bằng lệnh riêng ở cổng 5002.
 
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Camera Offline Record</title>
-    <!-- <link rel="icon" type="image/png" href="{{ url_for('static', filename='OT4.png') }}?v=1">-->
+## 1. Node (dashboard): thay file rồi restart
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap.min.css') }}">
+Chép đè `server.js` mới vào thư mục Node, chép `process.js` vào `public/js/`, `process.css` vào `public/style/`, rồi sửa `public/index.html` như đã nêu. Sau đó:
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='fontawesome/css/all.min.css') }}">
+```bash
+pm2 list                      # xem tên tiến trình đang chạy cổng 3000
+pm2 restart <tên-tiến-trình>
+pm2 logs <tên-tiến-trình> --lines 30
+```
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+Trong log phải thấy `Backend connected to MQTT Broker` và không có dòng `Process counts query failed`. Nếu Node không chạy bằng pm2 thì dừng tiến trình hiện tại và chạy lại theo cách bạn đang dùng.
 
-    <style>
-        .status-filter { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-        /* Khi nhúng trong popup của dashboard: gọn hơn, bảng cuộn trong khung */
-        body.embed .container-fluid { padding-top: 8px !important; }
-        body.embed .table-container { overflow: auto; max-height: calc(100vh - 90px); }
-        .login-error { color: #dc3545; font-size: 13px; min-height: 18px; margin-top: 8px; }
-    </style>
-</head>
+## 2. Flask: cài đặt và chạy bằng lệnh
 
-<body class="{{ 'embed' if embed else '' }}">
-    <!-- Main -->
-    <div class="container-fluid pt-3">
+Lần đầu:
 
-        {% if not embed %}
-        <h1 id="page-title">{{ table_title }}</h1>
-        {% endif %}
-        <div class="card-panel">
+```bash
+cd /var/www/camera_offline_record
+python3 -m venv venv
+./venv/bin/pip install flask pandas sqlalchemy psycopg2-binary requests gunicorn
+```
 
-            <div id="messageBox"></div>
+Chạy thử trước (Ctrl+C để dừng):
 
-            {# Bộ lọc trạng thái (số lượng lấy từ DB) #}
-            {% set base = '?embed=1&' if embed else '?' %}
-            <div class="status-filter">
-                <a class="btn btn-sm {{ 'btn-primary' if status == 'all' else 'btn-outline-primary' }}"
-                    href="{{ base }}status=all">
-                    All <span class="badge bg-light text-dark">{{ counts_total }}</span>
-                </a>
-                {% for s in statuses %}
-                <a class="btn btn-sm {{ 'btn-primary' if status == s else 'btn-outline-primary' }}"
-                    href="{{ base }}status={{ s | urlencode }}">
-                    {{ s }} <span class="badge bg-light text-dark">{{ counts[s] }}</span>
-                </a>
-                {% endfor %}
-            </div>
-            <hr>
+```bash
+NODE_LOGIN_URL=http://127.0.0.1:3000/api/login \
+SESSION_SECURE=1 SESSION_SAMESITE=Lax \
+FLASK_SECRET_KEY='doi-thanh-chuoi-ngau-nhien-dai' \
+./venv/bin/gunicorn -w 2 -b 127.0.0.1:5002 app:app
+```
 
-            <div class="table-container">
+Chạy lâu dài bằng pm2 (đứng trong thư mục Flask):
 
-                <table id="dataTable" class="table table-hover custom-table">
+```bash
+cd /var/www/camera_offline_record
+NODE_LOGIN_URL=http://127.0.0.1:3000/api/login \
+SESSION_SECURE=1 SESSION_SAMESITE=Lax \
+FLASK_SECRET_KEY='doi-thanh-chuoi-ngau-nhien-dai' \
+pm2 start ./venv/bin/gunicorn --name camera-offline-record --interpreter none -- -w 2 -b 127.0.0.1:5002 app:app
 
-                    <thead>
+pm2 save
+```
 
-                        <tr>
-                            <th class="id-col">
-                                ID
-                            </th>
-                            {% for col in columns %}
+Các biến môi trường được pm2 lưu lại lúc `start`. Sau này sửa `app.py` thì chỉ cần:
 
-                            <th>
-                                {{ col }}
-                                <i class="fa-solid fa-sort sort-icon"></i>
-                            </th>
+```bash
+pm2 restart camera-offline-record
+```
 
-                            {% endfor %}
-                            <th class="action-col">Action</th>
+Nếu đổi biến môi trường thì chạy lại lệnh `start` ở trên (hoặc thêm `--update-env` khi restart với các biến đặt sẵn trong shell).
 
-                        </tr>
+## 3. nginx
 
-                    </thead>
+Dán nội dung `nginx_camera_offline.conf` vào khối `server` cổng 443, rồi:
 
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+```
 
-                    <tbody>
+## 4. Kiểm tra
 
-                        {% for row in rows %}
+```bash
+curl -s http://127.0.0.1:3000/api/process/counts        # Node: {"success":true,"counts":{...}}
+curl -sI "http://127.0.0.1:5002/?embed=1&status=all"    # Flask: HTTP 200
+curl -sI https://wvnitsec.wistron.com/camera_offline/   # qua nginx: HTTP 200
+pm2 logs camera-offline-record --lines 30                # xem lỗi nếu có
+```
 
-                        <tr>
-                            <td class="id-col">
-                                {{ loop.index }}
-                            </td>
-                            {% for cell in row %}
-                            <td>
-                                {% if cell in ['NaT', 'None', 'NULL', 'nan'] %}
-                                {% else %}
-                                {{ cell }}
-                                {% endif %}
-                            </td>
-                            {% endfor %}
+Sau đó mở dashboard, Ctrl+F5, bấm biểu đồ mini ở ô camera ngoại tuyến để kiểm tra popup, đăng nhập và lưu.
 
-                            <td class="action-col">
-                                <button class="btn btn-sm btn-warning btnEditRow" title="Edit">
-                                    <i class="fa fa-pen"></i>
-                                </button>
-                            </td>
-
-                        </tr>
-
-                        {% endfor %}
-
-                    </tbody>
-
-                </table>
-
-            </div>
-
-        </div>
-
-        <script src="{{ url_for('static', filename='js/jquery-3.7.1.min.js') }}"></script>
-
-        <script src="{{ url_for('static', filename='js/bootstrap.bundle.min.js') }}"></script>
-
-        <script src="{{ url_for('static', filename='js/jquery.dataTables.min.js') }}"></script>
-
-        <script src="{{ url_for('static', filename='js/dataTables.bootstrap5.min.js') }}"></script>
-
-        <script>
-            // ===== Đăng nhập (dùng chung LDAP với dashboard) =====
-            var LOGGED_IN = {{ 'true' if logged_in else 'false' }};
-            var URL_LOGIN = "{{ url_for('api_login') }}";
-            var URL_LOGOUT = "{{ url_for('api_logout') }}";
-            var URL_EDIT = "{{ url_for('edit_camera_offline') }}";
-            var pendingAfterLogin = null;
-
-            function notifyParent(type) {
-                if (window.parent && window.parent !== window) {
-                    window.parent.postMessage({ type: type }, '*');
-                }
-            }
-
-            // Dashboard báo đóng popup -> đăng xuất
-            window.addEventListener('message', function (e) {
-                if (e.data && e.data.type === 'logout') {
-                    fetch(URL_LOGOUT, { method: 'POST', credentials: 'same-origin' });
-                    LOGGED_IN = false;
-                }
-            });
-
-            function cleanupModal() {
-                document.querySelectorAll(".modal-backdrop").forEach(el => el.remove());
-                if (!document.querySelector(".modal.show")) {
-                    document.body.classList.remove("modal-open");
-                    document.body.style = "";
-                }
-            }
-
-            function requireLogin(cb) {
-                if (LOGGED_IN) { cb(); return; }
-                pendingAfterLogin = cb;
-                document.getElementById("loginUser").value = "";
-                document.getElementById("loginPass").value = "";
-                document.getElementById("loginError").textContent = "";
-                bootstrap.Modal.getOrCreateInstance(document.getElementById("loginModal")).show();
-                setTimeout(function () { document.getElementById("loginUser").focus(); }, 300);
-            }
-
-            async function submitLogin() {
-                const username = document.getElementById("loginUser").value.trim();
-                const password = document.getElementById("loginPass").value;
-                const errEl = document.getElementById("loginError");
-                const btn = document.getElementById("btnLoginSubmit");
-
-                if (!username || !password) {
-                    errEl.textContent = "Please fill username | password";
-                    return;
-                }
-
-                btn.disabled = true;
-                errEl.textContent = "";
-                try {
-                    const response = await fetch(URL_LOGIN, {
-                        method: "POST",
-                        credentials: "same-origin",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ username: username, password: password })
-                    });
-                    const result = await response.json();
-
-                    if (response.ok && result.success) {
-                        LOGGED_IN = true;
-                        const modalEl = document.getElementById("loginModal");
-                        // Đợi hộp đăng nhập đóng hẳn rồi mới mở form sửa (tránh chồng 2 modal)
-                        modalEl.addEventListener("hidden.bs.modal", function once() {
-                            modalEl.removeEventListener("hidden.bs.modal", once);
-                            cleanupModal();
-                            const cb = pendingAfterLogin;
-                            pendingAfterLogin = null;
-                            if (cb) cb();
-                        });
-                        bootstrap.Modal.getInstance(modalEl).hide();
-                    } else {
-                        errEl.textContent = result.message || "Login failed!";
-                        document.getElementById("loginPass").value = "";
-                        document.getElementById("loginPass").focus();
-                    }
-                } catch (err) {
-                    errEl.textContent = "Connect Server Error!";
-                } finally {
-                    btn.disabled = false;
-                }
-            }
-
-            document.addEventListener("DOMContentLoaded", function () {
-                document.getElementById("btnLoginSubmit").addEventListener("click", submitLogin);
-                document.getElementById("loginPass").addEventListener("keydown", function (e) {
-                    if (e.key === "Enter") submitLogin();
-                });
-                document.getElementById("loginModal").addEventListener("hidden.bs.modal", function () {
-                    pendingAfterLogin = pendingAfterLogin && LOGGED_IN ? pendingAfterLogin : null;
-                });
-            });
-        </script>
-
-        <script>
-
-            document.addEventListener("DOMContentLoaded", function () {
-                function showMessage(message, type) {
-
-                    const msgBox =
-                        document.getElementById("messageBox");
-
-                    msgBox.innerHTML = `
-        <div class="alert alert-${type} alert-dismissible fade show"
-             role="alert">
-
-            ${message}
-
-            <button
-                type="button"
-                class="btn-close"
-                data-bs-dismiss="alert">
-            </button>
-
-        </div>
-    `;
-
-                    setTimeout(() => {
-
-                        msgBox.innerHTML = "";
-
-                    }, 30000);
-
-                }
-                // EDIT
-
-                let modalMode = "edit";
-
-                function openEditModal(tr) {
-                    modalMode = "edit";
-                    window.oldExceptionType = "";
-                    document.querySelector(
-                        "#editModal .modal-title"
-                    ).innerText = "Edit Record";
-
-                    document.getElementById(
-                        "btnModalSave"
-                    ).innerText = "Update";
-                    const modalEl = document.getElementById("editModal");
-                    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-                    modal.show();
-
-                    const cells = $(tr).find("td");
-
-                    document
-                        .querySelectorAll("#editModal .modal-field")
-                        .forEach(field => {
-
-                            const idx = parseInt(field.dataset.column) + 1;
-
-                            if (cells[idx]) {
-
-                                let value = cells[idx].innerText.trim();
-
-                                if (
-                                    value === "None" ||
-                                    value === "NULL" ||
-                                    value === "null" ||
-                                    value === "NaT"
-                                ) {
-                                    value = "";
-                                }
-
-                                field.value = value;
-
-                                if (field.tagName === "SELECT") {
-                                    $(field).val(value).trigger("change");
-                                }
-                            }
-                        });
-                }
-
-                // Bấm nút sửa -> phải đăng nhập trước
-                $(document).on(
-                    "click",
-                    ".btnEditRow",
-                    function () {
-                        const tr = $(this).closest("tr")[0];
-                        requireLogin(function () { openEditModal(tr); });
-                    }
-                );
-                document.getElementById("editModal")
-                    .addEventListener(
-                        "hidden.bs.modal",
-                        function () {
-
-                            document
-                                .querySelectorAll(".modal-backdrop")
-                                .forEach(el => el.remove());
-
-                            document.body.classList.remove("modal-open");
-
-                            document.body.style = "";
-                        }
-                    );
-                document.getElementById("btnModalSave")
-                    ?.addEventListener("click", async function () {
-
-                        const data = {};
-
-                        document
-                            .querySelectorAll("#editModal .modal-field")
-                            .forEach(input => {
-
-                                data[input.dataset.name] = input.value;
-
-                            });
-
-                        if (!data.nvr_ip || !data.nvr_cameraid) {
-
-                            alert("Invalid Record");
-                            return;
-
-                        }
-                        if (!data.process_reason || data.process_reason.trim() === "") {
-
-                            alert("Process Reason is required.");
-                            return;
-
-                        }
-                        if (!data.process_remark || data.process_remark.trim() === "") {
-
-                            alert("Process Remark is required.");
-                            return;
-
-                        }
-
-                        const url = URL_EDIT;
-
-                        const response = await fetch(
-                            url,
-                            {
-                                method: "POST",
-                                credentials: "same-origin",
-                                headers: {
-                                    "Content-Type": "application/json"
-                                },
-                                body: JSON.stringify(data)
-                            }
-                        );
-
-                        const result = await response.json();
-
-                        if (response.status === 401) {
-                            // Phiên hết hạn -> đăng nhập lại rồi mở lại form
-                            LOGGED_IN = false;
-                            alert("Session expired, please log in again.");
-                            const editEl = document.getElementById("editModal");
-                            bootstrap.Modal.getInstance(editEl).hide();
-                            return;
-                        }
-
-                        if (result.success) {
-
-                            alert("Update Success");
-
-                            notifyParent("process-updated");
-
-                            bootstrap.Modal
-                                .getInstance(
-                                    document.getElementById("editModal")
-                                )
-                                .hide();
-
-                            location.reload();
-
-                        } else {
-
-                            alert(result.message);
-
-                        }
-
-                    });
-
-            });
-
-        </script>
-        <script>
-
-            $(document).ready(function () {
-
-                document
-                    .querySelectorAll('[data-bs-toggle="tooltip"]')
-                    .forEach(el => {
-                        bootstrap.Tooltip.getOrCreateInstance(el);
-                    });
-
-                $('#dataTable').on('draw.dt', function () {
-
-                    document
-                        .querySelectorAll('[data-bs-toggle="tooltip"]')
-                        .forEach(el => {
-
-                            bootstrap.Tooltip.getOrCreateInstance(el);
-
-                        });
-
-                });
-
-            });
-
-        </script>
-
-        <!-- Login Modal (đăng nhập LDAP, dùng chung với dashboard) -->
-        <div class="modal fade" id="loginModal" tabindex="-1">
-            <div class="modal-dialog modal-dialog-centered" style="max-width:360px;">
-                <div class="modal-content">
-                    <div class="modal-header bg-primary text-white">
-                        <h5 class="modal-title">🔒 Login</h5>
-                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-                    </div>
-                    <div class="modal-body">
-                        <div class="mb-3">
-                            <label class="form-label" for="loginUser">Username</label>
-                            <input type="text" id="loginUser" class="form-control" autocomplete="username">
-                        </div>
-                        <div class="mb-2">
-                            <label class="form-label" for="loginPass">Password</label>
-                            <input type="password" id="loginPass" class="form-control" autocomplete="current-password">
-                        </div>
-                        <div id="loginError" class="login-error"></div>
-                    </div>
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                        <button type="button" id="btnLoginSubmit" class="btn btn-primary">Login</button>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div class="modal fade" id="editModal" tabindex="-1">
-
-            <div class="modal-dialog modal-lg modal-dialog-scrollable">
-
-                <div class="modal-content">
-
-                    <div class="modal-header bg-primary text-white">
-
-                        <h5 class="modal-title">
-                            Edit Record
-                        </h5>
-
-                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal">
-                        </button>
-
-                    </div>
-                    <div class="modal-body">
-                        <div class="row">
-
-                            {% for col in db_columns %}
-
-                            <div class="col-md-4 mb-3">
-
-                                <label class="form-label">
-                                    {{ col }}
-                                </label>
-
-                                {% if col == 'process_status' %}
-
-                                <select class="form-select modal-field" data-column="{{ loop.index0 }}"
-                                    data-name="{{ col }}">
-                                    <option value="Not Start">Not Start</option>
-                                    <option value="Ongoing">Ongoing</option>
-                                    <option value="Close">Close</option>
-                                </select>
-                                {% elif col == 'process_reason' %}
-
-                                <select class="form-select modal-field" data-column="{{ loop.index0 }}"
-                                    data-name="{{ col }}">
-                                    <option value=""></option>
-                                    <option value="计划内移转，状态正常">计划内移转，状态正常</option>
-                                    <option value="被人为私自遮挡或移位">被人为私自遮挡或移位</option>
-                                    <option value="货物/设备遮挡">货物/设备遮挡</option>
-                                    <option value="人为故意破坏">人为故意破坏</option>
-                                    <option value="其它(请在Remark备注)">其它(请在Remark备注)</option>
-                                </select>
-                                {% elif col == 'process_remark' %}
-
-                                <input type="text" class="form-control modal-field" data-column="{{ loop.index0 }}"
-                                    data-name="process_remark">
-                                {% else %}
-
-                                <input type="text" class="form-control modal-field readonly-field"
-                                    data-column="{{ loop.index0 }}" data-name="{{ col }}" readonly>
-
-                                {% endif %}
-
-                            </div>
-
-                            {% endfor %}
-
-                        </div>
-                    </div>
-                    <div class="modal-footer">
-
-                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
-
-                            Cancel
-
-                        </button>
-
-                        <button type="button" id="btnModalSave" class="btn btn-primary">
-
-                            Update
-
-                        </button>
-
-                    </div>
-
-                </div>
-
-            </div>
-
-        </div>
-
-        <script>
-            let table;
-            $(function () {
-
-                table = $('#dataTable').DataTable({
-                    ordering: true,
-                    searching: false,
-                    paging: false,
-                    info: false,
-                    lengthChange: false
-                });
-
-            });
-        </script>
-
-</body>
-
-</html>
+Nếu `curl` đến 5002 báo lỗi kết nối, kiểm tra cổng 5002 có bị chiếm không bằng `ss -ltnp | grep 5002`.
