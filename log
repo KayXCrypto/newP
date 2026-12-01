@@ -1,7 +1,434 @@
-INSERT INTO isms.autosavehddbaseinfo
-(computername, caption, description, interfacetype, manufacturer, model, "name", partitions, serialnumber, spacesize, createdate, sitename)
-VALUES('F2-2VTL1377', 'Micron 2450 NVMe 256GB', 'Disk drive', 'SCSI', '(Standard disk drives)', 'Micron 2450 NVMe 256GB', '\\.\PHYSICALDRIVE0', '3', '0000_0000_0000_0001_00A0_7523_4136_A03E.', '256052966400', '2025-05-19 21:44:18.116', 'NA');
+import express from 'express';
+import cors from 'cors';
+import pkg from 'pg';
+import path from 'path';
+import crypto from 'crypto';
+import { fileURLToPath } from 'url';
+import fs from 'fs';
+import mqtt from 'mqtt';
+import layoutRouter from './layoutApi.js';
+import ldap from 'ldapjs';
 
-INSERT INTO isms.autosavedimmbaseinfo
-(computername, banklabe, capacity, caption, manufacturer, partnumber, serialnumber, speed, createdate, sitename)
-VALUES('WVN-3VTN0766', 'BANK 0', '4294967296', 'Physical Memory', '80AD000080AD', 'HMA851S6AFR6N-UH    ', '2DAD366F', '2400', '2026-11-25 04:39:46.383', 'NA');
+process.env.TZ = 'Asia/Ho_Chi_Minh';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const { Pool } = pkg;
+
+// ===========================================================================
+// 1. LOGGER
+// ===========================================================================
+const ts = () => new Date().toLocaleString();
+const logger = {
+    info: (msg, data = '') => console.log(`[${ts()}] ℹ️ INFO: ${msg}`, data),
+    success: (msg, data = '') => console.log(`[${ts()}] ✅ SUCCESS: ${msg}`, data),
+    warn: (msg, data = '') => console.warn(`[${ts()}] ⚠️ WARN: ${msg}`, data),
+    error: (msg, err = '') => console.error(`[${ts()}] ❌ ERROR: ${msg}`, err)
+};
+
+// ===========================================================================
+// 2. CONFIG
+// ===========================================================================
+let config;
+try {
+    config = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
+    logger.success('Loaded config.json');
+} catch (err) {
+    logger.error('Could not read config.json', err.message);
+    process.exit(1);
+}
+
+const Q = config.queries || {};
+const TOPIC = config.mqtt?.baseTopic || 'wvn/security';      // phải khớp với index.html
+const MQTT_URL = process.env.MQTT_URL || config.mqtt?.url || 'mqtt://localhost:1883';
+const SYNC_INTERVAL_MS = 30 * 1000;
+
+// Các thẻ trên dashboard lấy trực tiếp từ config.queries.dashboard (thêm thẻ mới chỉ cần sửa config).
+// Mỗi thẻ có thể có nhiều câu SQL, mỗi câu trả về cột "count":
+//   camera: abnormal (offline), normal, covered (bị che), rotated, black, white, exception ...
+const DASHBOARD_KEYS = Object.keys(Q.dashboard || {});
+
+// ---------------------------------------------------------------------------
+// Câu UPDATE ghi chú camera.
+//   - Ghi đè được bằng config.queries.update.exception / .camera_abnormal
+//   - Nếu config không có thì dùng câu mặc định bên dưới (giống bản server cũ)
+//   Tham số luôn theo thứ tự: $1 = remark, $2 = thời điểm cập nhật, $3 = nvr_ip, $4 = nvr_cameraid
+// ---------------------------------------------------------------------------
+const CAMERA_TABLE = 'itsec_camera_offline';
+
+const DEFAULT_EXCEPTION_SQL =
+    `UPDATE ${CAMERA_TABLE} SET excludecamera = $1, excludeupdatedate = $2 WHERE nvr_ip = $3 AND nvr_cameraid = $4`;
+
+// Camera bất thường: excludecreatedate chỉ ghi lần đầu (khi chưa có), các lần sau chỉ sửa remark
+//
+// Trạng thái (cột status): '0' = offline, '1' = bình thường, các giá trị khác = bị che / bị xoay / màn hình đen / màn hình trắng.
+// Khi người dùng ghi nguyên nhân (remark không rỗng) cho camera ở các trạng thái KHÔNG phải offline
+// (bị che, bị xoay, màn hình đen, màn hình trắng) thì chuyển status sang '1'. Camera offline giữ nguyên.
+const STATUS_OFFLINE = '0';
+const STATUS_RESOLVED = '1';
+const RESOLVE_STATUS_SET =
+    `, status = CASE WHEN status::text <> '${STATUS_OFFLINE}' THEN '${STATUS_RESOLVED}' ELSE status END`;
+
+const CAMERA_CHECK_SQL =
+    `SELECT excludecreatedate FROM ${CAMERA_TABLE} WHERE nvr_ip = $1 AND nvr_cameraid = $2`;
+const cameraFirstSql = (resolve) =>
+    `UPDATE ${CAMERA_TABLE} SET excludecamera = $1, excludecreatedate = $2${resolve ? RESOLVE_STATUS_SET : ''} WHERE nvr_ip = $3 AND nvr_cameraid = $4`;
+const cameraNextSql = (resolve) =>
+    `UPDATE ${CAMERA_TABLE} SET excludecamera = $1${resolve ? RESOLVE_STATUS_SET : ''} WHERE nvr_ip = $2 AND nvr_cameraid = $3`;
+
+// Kiểm tra config lúc khởi động để phát hiện thiếu SQL sớm
+(function validateConfig() {
+    if (!config.db) logger.warn('config.db is missing');
+    if (!DASHBOARD_KEYS.length) logger.warn('config.queries.dashboard is empty');
+
+    const cam = Q.dashboard?.camera || {};
+    ['abnormal', 'normal', 'covered'].forEach(k => {
+        if (!cam[k]) logger.warn(`dashboard.camera.${k} is missing (số trên vòng tròn camera sẽ không có)`);
+    });
+    ['camera', 'camera_offline', 'camera_covered'].forEach(k => {
+        if (!Q.detail?.[k]) logger.warn(`detail.${k} is missing (nút lọc camera sẽ trả bảng trống)`);
+    });
+    if (!Q.update?.exception) logger.info('queries.update.exception not set -> dùng câu UPDATE mặc định');
+})();
+
+// ===========================================================================
+// 3. DATABASE
+// ===========================================================================
+const pool = new Pool({
+    ...config.db,
+    options: '-c timezone=Asia/Ho_Chi_Minh'
+});
+pool.on('error', err => logger.error('Unexpected PG pool error', err.message));
+
+// ---- LDAP ----
+function authenticateLDAP(username, password) {
+    return new Promise((resolve) => {
+        const client = ldap.createClient({ url: 'ldap://10.69.22.12' });
+        const userPrincipalName = `WIH\\${username}`;
+
+        client.bind(userPrincipalName, password, (err) => {
+            if (err) {
+                console.error('LDAP Login Failed:', err.message);
+                client.destroy();
+                return resolve(false);
+            }
+            client.unbind();
+            resolve(true);
+        });
+    });
+}
+
+// ===========================================================================
+// 4. HTTP (static + API)
+// ===========================================================================
+const app = express();
+app.use(cors());
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+app.use('/api/layout', layoutRouter(pool, logger, Q.getTimes?.camera));
+app.get('/health', (req, res) => res.json({ ok: true, mqtt: mqttClient.connected, time: nowString() }));
+
+// --- Hỗ trợ so sánh mật khẩu (hiện chưa dùng vì đăng nhập qua LDAP) ---
+function safeEqual(a, b) {
+    const ha = crypto.createHash('sha256').update(String(a)).digest();
+    const hb = crypto.createHash('sha256').update(String(b)).digest();
+    return crypto.timingSafeEqual(ha, hb);
+}
+
+// ===========================================================================
+// 5. ĐẨY DỮ LIỆU ĐỊNH KỲ LÊN MQTT
+// ===========================================================================
+const pad = n => String(n).padStart(2, '0');
+function nowString() {
+    const d = new Date();
+    return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ` +
+        `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+// Gói gửi đi: { camera: { abnormal, normal, covered, ... }, nvr: { abnormal, normal }, ..., updateTime }
+let syncingDashboard = false;
+async function syncDashboardData() {
+    if (syncingDashboard) return;        // tránh chạy chồng nếu DB chậm
+    syncingDashboard = true;
+    try {
+        const dashboardData = {};
+
+        for (const key of DASHBOARD_KEYS) {
+            const queries = Q.dashboard[key];
+            try {
+                const fields = Object.keys(queries);
+                const results = await Promise.all(fields.map(f => pool.query(queries[f])));
+
+                dashboardData[key] = {};
+                fields.forEach((f, i) => {
+                    dashboardData[key][f] = parseInt(results[i].rows[0]?.count || 0, 10);
+                });
+            } catch (err) {
+                logger.error(`Dashboard query failed for [${key}]`, err.message);
+            }
+        }
+
+        dashboardData.updateTime = nowString();
+        mqttClient.publish(`${TOPIC}/dashboard`, JSON.stringify(dashboardData), { retain: true });
+    } finally {
+        syncingDashboard = false;
+    }
+}
+
+async function syncContacts() {
+    if (!Q.it_contact) return;
+    try {
+        const r = await pool.query(Q.it_contact);
+        mqttClient.publish(`${TOPIC}/contacts`, JSON.stringify(r.rows), { retain: true });
+    } catch (err) {
+        logger.error('Contact query failed', err.message);
+    }
+}
+
+// config.queries.getTimes = { camera: "select ... as updatedate ...", ... }
+// Gửi { camera: "2026-11-16 09:00:00", ... } để index.html gán vào <key>-time-value
+async function syncGettime() {
+    const out = {};
+    for (const [key, sql] of Object.entries(Q.getTimes || {})) {
+        if (!sql || String(sql).trim() === '') continue;
+        try {
+            const r = await pool.query(sql);
+            out[key] = r.rows[0]?.updatedate || 'N/A';
+        } catch (err) {
+            logger.error(`Get time query failed for [${key}]`, err.message);
+        }
+    }
+    if (Object.keys(out).length) {
+        mqttClient.publish(`${TOPIC}/gettimes`, JSON.stringify(out), { retain: true });
+    }
+}
+
+const syncAll = () => Promise.allSettled([syncDashboardData(), syncContacts(), syncGettime()]);
+
+// ===========================================================================
+// 6. MQTT REQUEST / RESPONSE
+// ===========================================================================
+const mqttClient = mqtt.connect(MQTT_URL);
+const REQUEST_ACTIONS = ['detail', 'subdetail', 'all_detail', 'gettime', 'update_camera_abnormal', 'update_exception'];
+
+mqttClient.on('connect', () => {
+    logger.success(`Backend connected to MQTT Broker (${MQTT_URL}) | base topic: ${TOPIC}`);
+    REQUEST_ACTIONS.forEach(a => mqttClient.subscribe(`${TOPIC}/request/${a}`));
+    syncAll();
+});
+mqttClient.on('error', err => logger.error('MQTT error', err.message));
+mqttClient.on('reconnect', () => logger.warn('MQTT reconnecting...'));
+
+setInterval(syncAll, SYNC_INTERVAL_MS);
+
+// SQL chỉ lấy từ config theo `type` (whitelist) -> client không thể chèn SQL
+function resolveReadQuery(action, type, id) {
+    switch (action) {
+        case 'detail':     // cấp 1: danh sách lỗi. camera / camera_offline / camera_covered ... đều tra ở đây
+            return { sql: Q.detail?.[type], params: [] };
+        case 'subdetail':  // cấp 2: chi tiết từng người / thiết bị
+            return { sql: Q.sub_detail?.[type], params: [id] };
+        case 'all_detail': // nút View All
+            return { sql: Q.allQueries?.[type], params: [] };
+        default:
+            return { sql: null, params: [] };
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Ghi chú / lý do loại trừ camera
+//   update_exception       : cập nhật excludecamera + excludeupdatedate
+//   update_camera_abnormal : cập nhật excludecamera; excludecreatedate chỉ ghi lần đầu;
+//                            camera bị che / xoay / đen / trắng có nguyên nhân -> status = '1'
+// ---------------------------------------------------------------------------
+async function handleUpdate(action, p) {
+    const { nvr_ip, nvr_cameraid, remark } = p;
+    if (!nvr_ip || nvr_cameraid === undefined || nvr_cameraid === null || nvr_cameraid === '') {
+        return { success: false, error: 'Missing nvr_ip or nvr_cameraid' };
+    }
+
+    const remarkVal = (typeof remark === 'string' && remark.trim() !== '') ? remark.trim() : null;
+    const camId = String(nvr_cameraid);
+    const now = new Date();
+
+    if (action === 'update_exception') {
+        const sql = Q.update?.exception || DEFAULT_EXCEPTION_SQL;
+        const r = await pool.query(sql, [remarkVal, now, nvr_ip, camId]);
+        return { success: true, rowCount: r.rowCount };
+    }
+
+    if (action === 'update_camera_abnormal') {
+        // Nếu config có câu riêng thì dùng đúng câu đó (cùng thứ tự tham số).
+        // Lưu ý: câu riêng phải tự có phần đổi status nếu muốn chuyển sang '1'.
+        if (Q.update?.camera_abnormal) {
+            const r = await pool.query(Q.update.camera_abnormal, [remarkVal, now, nvr_ip, camId]);
+            return { success: true, rowCount: r.rowCount };
+        }
+
+        // Mặc định: lần đầu ghi remark thì set cả excludecreatedate, các lần sau chỉ sửa remark
+        const check = await pool.query(CAMERA_CHECK_SQL, [nvr_ip, camId]);
+        const hasCreate = !!check.rows[0]?.excludecreatedate;
+        const resolve = remarkVal !== null;   // chỉ chuyển status khi có ghi nguyên nhân (xóa ghi chú thì không đổi)
+        const r = hasCreate
+            ? await pool.query(cameraNextSql(resolve), [remarkVal, nvr_ip, camId])
+            : await pool.query(cameraFirstSql(resolve), [remarkVal, now, nvr_ip, camId]);
+        return { success: true, rowCount: r.rowCount };
+    }
+
+    return { success: false, error: `${action} is not supported` };
+}
+
+mqttClient.on('message', async (topic, message) => {
+    const prefix = `${TOPIC}/request/`;
+    if (!topic.startsWith(prefix)) return;
+    const action = topic.slice(prefix.length);
+
+    // Client yêu cầu làm mới thời gian cập nhật (không có requestId)
+    if (action === 'gettime') {
+        await syncGettime();
+        return;
+    }
+
+    let payload;
+    try {
+        payload = JSON.parse(message.toString());
+    } catch {
+        logger.warn(`Failed to parse JSON on topic: ${topic}`);
+        return;
+    }
+
+    const { type, id, requestId } = payload;
+    if (!requestId) return;
+    const responseTopic = `${TOPIC}/response/${requestId}`;
+
+    try {
+        // --- Ghi chú camera ---
+        if (action === 'update_camera_abnormal' || action === 'update_exception') {
+            let result;
+            try {
+                result = await handleUpdate(action, payload);
+            } catch (err) {
+                logger.error(`${action} failed`, err.message);
+                result = { success: false, error: err.message };
+            }
+
+            mqttClient.publish(responseTopic, JSON.stringify({ requestId, ...result }));
+            logger.info(`${action} ${payload.nvr_ip}/${payload.nvr_cameraid} -> ${result.success ? `OK (rows: ${result.rowCount})` : result.error}`);
+
+            // Cập nhật ngay số liệu dashboard + thời gian để người dùng thấy kết quả mới
+            if (result.success) {
+                await syncDashboardData();
+                await syncGettime();
+            }
+            return;
+        }
+
+        // --- Đọc dữ liệu chi tiết ---
+        const { sql, params } = resolveReadQuery(action, type, id);
+        logger.info(`REQUEST => action=${action}, type=${type}`);
+
+        if (!sql) {
+            logger.warn(`No query configured for ${action} [${type}]`);
+            mqttClient.publish(responseTopic, JSON.stringify({
+                requestId, rows: [], success: false, error: `Missing SQL config for ${type}`
+            }));
+            return;
+        }
+
+        let rows = [];
+        try {
+            const res = await pool.query(sql, params);
+            rows = Array.isArray(res?.rows) ? res.rows.map(o => Object.values(o)) : [];  // Object -> Array cho renderTable
+            logger.info(`[${type}] returned ${rows.length} rows`);
+        } catch (sqlErr) {
+            logger.error(`SQL execution error [${type}]`, sqlErr.message);
+            mqttClient.publish(responseTopic, JSON.stringify({
+                requestId, rows: [], success: false, error: sqlErr.message
+            }));
+            return;
+        }
+
+        mqttClient.publish(responseTopic, JSON.stringify({ requestId, rows }));
+        logger.info(`Replied ${action} [${type}] - Rows: ${rows.length}`);
+    } catch (err) {
+        logger.error(`Error handling ${action} [${type}]`, err.message);
+        // Luôn trả lời để giao diện không bị treo
+        mqttClient.publish(responseTopic, JSON.stringify({ requestId, rows: [], success: false, error: err.message }));
+    }
+});
+
+// =================================================
+// LDAP LOGIN API
+// =================================================
+app.post('/api/login', async (req, res) => {
+    try {
+        const { username, password } = req.body;
+
+        if (!username || !password) {
+            return res.status(400).json({ success: false, message: 'Missing username or password' });
+        }
+
+        // Bước 1: Kiểm tra AD
+        const isAuthenticated = await authenticateLDAP(username, password);
+        if (!isAuthenticated) {
+            return res.status(401).json({ success: false, message: 'Sai tài khoản hoặc mật khẩu Domain' });
+        }
+
+        // Bước 2: Kiểm tra user trong DB
+        const userResult = await pool.query(
+            `SELECT *
+             FROM itsec_itcontactlist
+             WHERE LOWER(empid) = LOWER($1)
+               AND emptype in ('admin','user_admin')`,
+            [username]
+        );
+        if (userResult.rows.length === 0) {
+            return res.status(403).json({ success: false, message: 'Tài khoản chưa được cấp quyền sử dụng hệ thống' });
+        }
+
+        const user = userResult.rows[0];
+
+        // Bước 3: So sánh username
+        if (user.empid.trim().toLowerCase() !== username.trim().toLowerCase()) {
+            return res.status(403).json({ success: false, message: 'Thông tin tài khoản không khớp' });
+        }
+
+        return res.json({
+            success: true,
+            message: 'Đăng nhập thành công',
+            user: {
+                username: user.username,
+                fullname: user.fullname,
+                department: user.department,
+                role: user.role
+            }
+        });
+    } catch (err) {
+        console.error(err);
+        return res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// ===========================================================================
+// 7. KHỞI CHẠY / TẮT
+// ===========================================================================
+const PORT = process.env.PORT || 3000;
+const server = app.listen(PORT, () => {
+    console.log('\n' + '='.repeat(50));
+    logger.success(`🚀 SERVER RUNNING ON http://localhost:${PORT}`);
+    logger.info(`Múi giờ hệ thống: ${process.env.TZ}`);
+    console.log('='.repeat(50) + '\n');
+});
+server.on('error', err => { logger.error('HTTP server error', err.message); process.exit(1); });
+
+process.on('unhandledRejection', err => logger.error('Unhandled rejection', err?.message || err));
+
+async function shutdown() {
+    logger.info('Shutting down...');
+    server.close();
+    mqttClient.end(true);
+    await pool.end().catch(() => { });
+    process.exit(0);
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
