@@ -1,73 +1,34 @@
-Vậy bạn không cần `ecosystem.config.js`. Node đang chạy ở cổng 3000 chỉ cần restart để nhận `server.js` mới, còn Flask thì chạy bằng lệnh riêng ở cổng 5002.
+Gunicorn đã chạy đúng ở cổng 5002 (3 tiến trình `-w 2 -b 127.0.0.1:5002 app:app`), nhưng `curl` trả về **500 Internal Server Error**. Trang trả lỗi chung chung nên chưa biết lỗi cụ thể, bạn cần xem traceback.
 
-## 1. Node (dashboard): thay file rồi restart
+## Gợi ý từ kết quả hiện có
 
-Chép đè `server.js` mới vào thư mục Node, chép `process.js` vào `public/js/`, `process.css` vào `public/style/`, rồi sửa `public/index.html` như đã nêu. Sau đó:
+Header có dòng `Set-Cookie: session=; Expires=1970...`. Dòng này do hàm `current_user()` tạo ra, mà hàm đó chỉ chạy **sau khi** hai truy vấn DB (đọc bảng và đếm trạng thái) đã xong. Nghĩa là kết nối DB nhiều khả năng ổn. Lỗi nhiều khả năng nằm ở bước `render_template`, thường là:
 
-```bash
-pm2 list                      # xem tên tiến trình đang chạy cổng 3000
-pm2 restart <tên-tiến-trình>
-pm2 logs <tên-tiến-trình> --lines 30
-```
+- Không tìm thấy template (`TemplateNotFound`): file `camera_offline_record.html` không nằm trong `templates/` cạnh `app.py`.
+- Lỗi trong template khi hiển thị (thiếu biến hoặc sai cú pháp Jinja).
 
-Trong log phải thấy `Backend connected to MQTT Broker` và không có dòng `Process counts query failed`. Nếu Node không chạy bằng pm2 thì dừng tiến trình hiện tại và chạy lại theo cách bạn đang dùng.
+Đây mới là suy đoán, cần traceback để chắc chắn.
 
-## 2. Flask: cài đặt và chạy bằng lệnh
+## Xem traceback
 
-Lần đầu:
+Gunicorn đang chạy ở terminal `pts/1` (tiến trình do root khởi động trong một cửa sổ), lỗi sẽ in ở cửa sổ đó. Cách nhanh hơn là dừng nó và chạy lại ở foreground:
 
 ```bash
+sudo kill 997700            # tiến trình cha gunicorn 5002 (PID trong ảnh)
 cd /var/www/camera_offline_record
-python3 -m venv venv
-./venv/bin/pip install flask pandas sqlalchemy psycopg2-binary requests gunicorn
-```
-
-Chạy thử trước (Ctrl+C để dừng):
-
-```bash
-NODE_LOGIN_URL=http://127.0.0.1:3000/api/login \
-SESSION_SECURE=1 SESSION_SAMESITE=Lax \
+NODE_LOGIN_URL=http://127.0.0.1:3000/api/login SESSION_SECURE=1 SESSION_SAMESITE=Lax \
 FLASK_SECRET_KEY='doi-thanh-chuoi-ngau-nhien-dai' \
-./venv/bin/gunicorn -w 2 -b 127.0.0.1:5002 app:app
+./venv/bin/gunicorn -w 2 -b 127.0.0.1:5002 --access-logfile - --error-logfile - app:app
 ```
 
-Chạy lâu dài bằng pm2 (đứng trong thư mục Flask):
+Mở một cửa sổ khác chạy `curl -s "http://127.0.0.1:5002/?embed=1&status=all" | head`, rồi nhìn cửa sổ gunicorn. Dòng cuối của traceback sẽ cho biết lỗi (ví dụ `jinja2.exceptions.TemplateNotFound: camera_offline_record.html`). Bạn chụp lại phần traceback gửi mình.
+
+## Kiểm tra song song
 
 ```bash
-cd /var/www/camera_offline_record
-NODE_LOGIN_URL=http://127.0.0.1:3000/api/login \
-SESSION_SECURE=1 SESSION_SAMESITE=Lax \
-FLASK_SECRET_KEY='doi-thanh-chuoi-ngau-nhien-dai' \
-pm2 start ./venv/bin/gunicorn --name camera-offline-record --interpreter none -- -w 2 -b 127.0.0.1:5002 app:app
-
-pm2 save
+ls -R /var/www/camera_offline_record | head -30
 ```
 
-Các biến môi trường được pm2 lưu lại lúc `start`. Sau này sửa `app.py` thì chỉ cần:
+Cần có đủ `app.py`, `database.py`, `templates/camera_offline_record.html` và thư mục `static/`. Nếu template đang nằm cạnh `app.py` hoặc tên khác, chuyển vào `templates/`.
 
-```bash
-pm2 restart camera-offline-record
-```
-
-Nếu đổi biến môi trường thì chạy lại lệnh `start` ở trên (hoặc thêm `--update-env` khi restart với các biến đặt sẵn trong shell).
-
-## 3. nginx
-
-Dán nội dung `nginx_camera_offline.conf` vào khối `server` cổng 443, rồi:
-
-```bash
-sudo nginx -t && sudo systemctl reload nginx
-```
-
-## 4. Kiểm tra
-
-```bash
-curl -s http://127.0.0.1:3000/api/process/counts        # Node: {"success":true,"counts":{...}}
-curl -sI "http://127.0.0.1:5002/?embed=1&status=all"    # Flask: HTTP 200
-curl -sI https://wvnitsec.wistron.com/camera_offline/   # qua nginx: HTTP 200
-pm2 logs camera-offline-record --lines 30                # xem lỗi nếu có
-```
-
-Sau đó mở dashboard, Ctrl+F5, bấm biểu đồ mini ở ô camera ngoại tuyến để kiểm tra popup, đăng nhập và lưu.
-
-Nếu `curl` đến 5002 báo lỗi kết nối, kiểm tra cổng 5002 có bị chiếm không bằng `ss -ltnp | grep 5002`.
+Sau khi sửa xong, bạn nhớ chạy lại Flask bằng pm2 như đã hướng dẫn thay vì để nó chạy trong cửa sổ terminal, vì đóng cửa sổ là dừng.
