@@ -120,6 +120,7 @@
         <script>
             // ===== Login (shared LDAP with the dashboard) =====
             var LOGGED_IN = {{ 'true' if logged_in else 'false' }};
+            var CURRENT_USER = {{ (user or '') | tojson }};   // employee id of the logged-in user
             var URL_LOGIN = "{{ url_for('api_login') }}";
             var URL_LOGOUT = "{{ url_for('api_logout') }}";
             var URL_EDIT = "{{ url_for('edit_camera_offline') }}";
@@ -136,6 +137,7 @@
                 if (e.data && e.data.type === 'logout') {
                     fetch(URL_LOGOUT, { method: 'POST', credentials: 'same-origin' });
                     LOGGED_IN = false;
+                    CURRENT_USER = '';
                 }
             });
 
@@ -181,6 +183,7 @@
 
                     if (response.ok && result.success) {
                         LOGGED_IN = true;
+                        CURRENT_USER = result.username || username;
                         const modalEl = document.getElementById("loginModal");
                         // Wait until the login box is fully closed before opening the edit form
                         modalEl.addEventListener("hidden.bs.modal", function once() {
@@ -287,6 +290,10 @@
                                 }
                             }
                         });
+
+                    // Auto fill process_user = employee id of the logged-in user (saved on Update)
+                    const puField = document.querySelector('#editModal .modal-field[data-name="process_user"]');
+                    if (puField) puField.value = CURRENT_USER;
                 }
 
                 // Click edit -> must log in first
@@ -361,6 +368,7 @@
                         if (response.status === 401) {
                             // Session expired -> log in again
                             LOGGED_IN = false;
+                            CURRENT_USER = '';
                             alert("Session expired, please log in again.");
                             bootstrap.Modal.getInstance(document.getElementById("editModal")).hide();
                             return;
