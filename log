@@ -1,403 +1,549 @@
-[nifi@vnarmnifiq01 ~]$ curl http://127.0.0.1:5002/
-<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
-  "http://www.w3.org/TR/html4/loose.dtd">
-<html>
-  <head>
-    <title>UnicodeDecodeError: &#x27;utf-8&#x27; codec can&#x27;t decode byte 0xed in position 16506: invalid continuation byte // Werkzeug Debugger</title>
-    <link rel="stylesheet" href="?__debugger__=yes&amp;cmd=resource&amp;f=style.css"
-        type="text/css">
-    <!-- We need to make sure this has a favicon so that the debugger does
-         not accidentally trigger a request to /favicon.ico which might
-         change the application's state. -->
-    <link rel="shortcut icon"
-        href="?__debugger__=yes&amp;cmd=resource&amp;f=console.png">
-    <script src="?__debugger__=yes&amp;cmd=resource&amp;f=debugger.js"></script>
-    <script type="text/javascript">
-      var TRACEBACK = 139937779639744,
-          CONSOLE_MODE = false,
-          EVALEX = true,
-          EVALEX_TRUSTED = false,
-          SECRET = "aPNs6kb9ggVehCQTgEX4";
-    </script>
-  </head>
-  <body style="background-color: #fff">
-    <div class="debugger">
-<h1>UnicodeDecodeError</h1>
-<div class="detail">
-  <p class="errormsg">UnicodeDecodeError: &#x27;utf-8&#x27; codec can&#x27;t decode byte 0xed in position 16506: invalid continuation byte</p>
-</div>
-<h2 class="traceback">Traceback <em>(most recent call last)</em></h2>
-<div class="traceback">
-  <h3></h3>
-  <ul><li><div class="frame" id="frame-139937557834944">
-  <h4>File <cite class="filename">"/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/app.py"</cite>,
-      line <em class="line">2091</em>,
-      in <code class="function">__call__</code></h4>
-  <div class="source library"><pre class="line before"><span class="ws">    </span>def __call__(self, environ: dict, start_response: t.Callable) -&gt; t.Any:</pre>
-<pre class="line before"><span class="ws">        </span>&quot;&quot;&quot;The WSGI server calls the Flask application object as the</pre>
-<pre class="line before"><span class="ws">        </span>WSGI application. This calls :meth:`wsgi_app`, which can be</pre>
-<pre class="line before"><span class="ws">        </span>wrapped to apply middleware.</pre>
-<pre class="line before"><span class="ws">        </span>&quot;&quot;&quot;</pre>
-<pre class="line current"><span class="ws">        </span>return self.wsgi_app(environ, start_response)</pre></div>
-</div>
+<!DOCTYPE html>
+<html lang="en">
 
-<li><div class="frame" id="frame-139937557833712">
-  <h4>File <cite class="filename">"/var/www/camera_offline_record/venv/lib/python3.6/site-packages/werkzeug/middleware/proxy_fix.py"</cite>,
-      line <em class="line">187</em>,
-      in <code class="function">__call__</code></h4>
-  <div class="source library"><pre class="line before"><span class="ws">            </span>self.x_prefix, environ_get(&quot;HTTP_X_FORWARDED_PREFIX&quot;)</pre>
-<pre class="line before"><span class="ws">        </span>)</pre>
-<pre class="line before"><span class="ws">        </span>if x_prefix:</pre>
-<pre class="line before"><span class="ws">            </span>environ[&quot;SCRIPT_NAME&quot;] = x_prefix</pre>
-<pre class="line before"><span class="ws"></span> </pre>
-<pre class="line current"><span class="ws">        </span>return self.app(environ, start_response)</pre></div>
-</div>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Camera Offline Record</title>
+    <!-- <link rel="icon" type="image/png" href="{{ url_for('static', filename='OT4.png') }}?v=1">-->
 
-<li><div class="frame" id="frame-139937557834048">
-  <h4>File <cite class="filename">"/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/app.py"</cite>,
-      line <em class="line">2076</em>,
-      in <code class="function">wsgi_app</code></h4>
-  <div class="source library"><pre class="line before"><span class="ws">            </span>try:</pre>
-<pre class="line before"><span class="ws">                </span>ctx.push()</pre>
-<pre class="line before"><span class="ws">                </span>response = self.full_dispatch_request()</pre>
-<pre class="line before"><span class="ws">            </span>except Exception as e:</pre>
-<pre class="line before"><span class="ws">                </span>error = e</pre>
-<pre class="line current"><span class="ws">                </span>response = self.handle_exception(e)</pre>
-<pre class="line after"><span class="ws">            </span>except:  # noqa: B001</pre>
-<pre class="line after"><span class="ws">                </span>error = sys.exc_info()[1]</pre>
-<pre class="line after"><span class="ws">                </span>raise</pre>
-<pre class="line after"><span class="ws">            </span>return response(environ, start_response)</pre>
-<pre class="line after"><span class="ws">        </span>finally:</pre></div>
-</div>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap.min.css') }}">
 
-<li><div class="frame" id="frame-139937557833432">
-  <h4>File <cite class="filename">"/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/app.py"</cite>,
-      line <em class="line">2073</em>,
-      in <code class="function">wsgi_app</code></h4>
-  <div class="source library"><pre class="line before"><span class="ws">        </span>ctx = self.request_context(environ)</pre>
-<pre class="line before"><span class="ws">        </span>error: t.Optional[BaseException] = None</pre>
-<pre class="line before"><span class="ws">        </span>try:</pre>
-<pre class="line before"><span class="ws">            </span>try:</pre>
-<pre class="line before"><span class="ws">                </span>ctx.push()</pre>
-<pre class="line current"><span class="ws">                </span>response = self.full_dispatch_request()</pre>
-<pre class="line after"><span class="ws">            </span>except Exception as e:</pre>
-<pre class="line after"><span class="ws">                </span>error = e</pre>
-<pre class="line after"><span class="ws">                </span>response = self.handle_exception(e)</pre>
-<pre class="line after"><span class="ws">            </span>except:  # noqa: B001</pre>
-<pre class="line after"><span class="ws">                </span>error = sys.exc_info()[1]</pre></div>
-</div>
+    <link rel="stylesheet" href="{{ url_for('static', filename='fontawesome/css/all.min.css') }}">
 
-<li><div class="frame" id="frame-139937557833376">
-  <h4>File <cite class="filename">"/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/app.py"</cite>,
-      line <em class="line">1518</em>,
-      in <code class="function">full_dispatch_request</code></h4>
-  <div class="source library"><pre class="line before"><span class="ws">            </span>request_started.send(self)</pre>
-<pre class="line before"><span class="ws">            </span>rv = self.preprocess_request()</pre>
-<pre class="line before"><span class="ws">            </span>if rv is None:</pre>
-<pre class="line before"><span class="ws">                </span>rv = self.dispatch_request()</pre>
-<pre class="line before"><span class="ws">        </span>except Exception as e:</pre>
-<pre class="line current"><span class="ws">            </span>rv = self.handle_user_exception(e)</pre>
-<pre class="line after"><span class="ws">        </span>return self.finalize_request(rv)</pre>
-<pre class="line after"><span class="ws"></span> </pre>
-<pre class="line after"><span class="ws">    </span>def finalize_request(</pre>
-<pre class="line after"><span class="ws">        </span>self,</pre>
-<pre class="line after"><span class="ws">        </span>rv: t.Union[ResponseReturnValue, HTTPException],</pre></div>
-</div>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 
-<li><div class="frame" id="frame-139937557833320">
-  <h4>File <cite class="filename">"/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/app.py"</cite>,
-      line <em class="line">1516</em>,
-      in <code class="function">full_dispatch_request</code></h4>
-  <div class="source library"><pre class="line before"><span class="ws">        </span>self.try_trigger_before_first_request_functions()</pre>
-<pre class="line before"><span class="ws">        </span>try:</pre>
-<pre class="line before"><span class="ws">            </span>request_started.send(self)</pre>
-<pre class="line before"><span class="ws">            </span>rv = self.preprocess_request()</pre>
-<pre class="line before"><span class="ws">            </span>if rv is None:</pre>
-<pre class="line current"><span class="ws">                </span>rv = self.dispatch_request()</pre>
-<pre class="line after"><span class="ws">        </span>except Exception as e:</pre>
-<pre class="line after"><span class="ws">            </span>rv = self.handle_user_exception(e)</pre>
-<pre class="line after"><span class="ws">        </span>return self.finalize_request(rv)</pre>
-<pre class="line after"><span class="ws"></span> </pre>
-<pre class="line after"><span class="ws">    </span>def finalize_request(</pre></div>
-</div>
+    <style>
+        .status-filter { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+        /* Embedded in the dashboard popup: compact, table scrolls inside the frame */
+        body.embed .container-fluid { padding-top: 8px !important; }
+        body.embed .table-container { overflow: auto; max-height: calc(100vh - 90px); }
+        .login-error { color: #dc3545; font-size: 13px; min-height: 18px; margin-top: 8px; }
+    </style>
+</head>
 
-<li><div class="frame" id="frame-139937557833264">
-  <h4>File <cite class="filename">"/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/app.py"</cite>,
-      line <em class="line">1502</em>,
-      in <code class="function">dispatch_request</code></h4>
-  <div class="source library"><pre class="line before"><span class="ws">            </span>getattr(rule, &quot;provide_automatic_options&quot;, False)</pre>
-<pre class="line before"><span class="ws">            </span>and req.method == &quot;OPTIONS&quot;</pre>
-<pre class="line before"><span class="ws">        </span>):</pre>
-<pre class="line before"><span class="ws">            </span>return self.make_default_options_response()</pre>
-<pre class="line before"><span class="ws">        </span># otherwise dispatch to the handler for that endpoint</pre>
-<pre class="line current"><span class="ws">        </span>return self.ensure_sync(self.view_functions[rule.endpoint])(**req.view_args)</pre>
-<pre class="line after"><span class="ws"></span> </pre>
-<pre class="line after"><span class="ws">    </span>def full_dispatch_request(self) -&gt; Response:</pre>
-<pre class="line after"><span class="ws">        </span>&quot;&quot;&quot;Dispatches the request and on top of that performs request</pre>
-<pre class="line after"><span class="ws">        </span>pre and postprocessing as well as HTTP exception catching and</pre>
-<pre class="line after"><span class="ws">        </span>error handling.</pre></div>
-</div>
+<body class="{{ 'embed' if embed else '' }}">
+    <!-- Main -->
+    <div class="container-fluid pt-3">
 
-<li><div class="frame" id="frame-139937557835280">
-  <h4>File <cite class="filename">"/var/www/camera_offline_record/app.py"</cite>,
-      line <em class="line">128</em>,
-      in <code class="function">camera_offline</code></h4>
-  <div class="source "><pre class="line before"><span class="ws">        </span>embed=embed,</pre>
-<pre class="line before"><span class="ws">        </span>status=status,</pre>
-<pre class="line before"><span class="ws">        </span>statuses=STATUSES,</pre>
-<pre class="line before"><span class="ws">        </span>counts=counts,</pre>
-<pre class="line before"><span class="ws">        </span>counts_total=sum(counts.values()),</pre>
-<pre class="line current"><span class="ws">        </span>logged_in=bool(current_user()),</pre>
-<pre class="line after"><span class="ws">    </span>)</pre>
-<pre class="line after"><span class="ws"></span> </pre>
-<pre class="line after"><span class="ws"></span> </pre>
-<pre class="line after"><span class="ws"></span># ---------------------------------------------------------------------------</pre>
-<pre class="line after"><span class="ws"></span># Đăng nhập: chuyển tiếp sang server Node (LDAP) -&gt; giống đăng nhập ở dashboard</pre></div>
-</div>
+        {% if not embed %}
+        <h1 id="page-title">{{ table_title }}</h1>
+        {% endif %}
+        <div class="card-panel">
 
-<li><div class="frame" id="frame-139937557833824">
-  <h4>File <cite class="filename">"/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/templating.py"</cite>,
-      line <em class="line">148</em>,
-      in <code class="function">render_template</code></h4>
-  <div class="source library"><pre class="line before"><span class="ws">                    </span>context of the template.</pre>
-<pre class="line before"><span class="ws">    </span>&quot;&quot;&quot;</pre>
-<pre class="line before"><span class="ws">    </span>ctx = _app_ctx_stack.top</pre>
-<pre class="line before"><span class="ws">    </span>ctx.app.update_template_context(context)</pre>
-<pre class="line before"><span class="ws">    </span>return _render(</pre>
-<pre class="line current"><span class="ws">        </span>ctx.app.jinja_env.get_or_select_template(template_name_or_list),</pre>
-<pre class="line after"><span class="ws">        </span>context,</pre>
-<pre class="line after"><span class="ws">        </span>ctx.app,</pre>
-<pre class="line after"><span class="ws">    </span>)</pre>
-<pre class="line after"><span class="ws"></span> </pre>
-<pre class="line after"><span class="ws"></span> </pre></div>
-</div>
+            <div id="messageBox"></div>
 
-<li><div class="frame" id="frame-139937557834832">
-  <h4>File <cite class="filename">"/var/www/camera_offline_record/venv/lib/python3.6/site-packages/jinja2/environment.py"</cite>,
-      line <em class="line">1068</em>,
-      in <code class="function">get_or_select_template</code></h4>
-  <div class="source library"><pre class="line before"><span class="ws">        </span>is given, or :meth:`get_template` if one name is given.</pre>
-<pre class="line before"><span class="ws"></span> </pre>
-<pre class="line before"><span class="ws">        </span>.. versionadded:: 2.3</pre>
-<pre class="line before"><span class="ws">        </span>&quot;&quot;&quot;</pre>
-<pre class="line before"><span class="ws">        </span>if isinstance(template_name_or_list, (str, Undefined)):</pre>
-<pre class="line current"><span class="ws">            </span>return self.get_template(template_name_or_list, parent, globals)</pre>
-<pre class="line after"><span class="ws">        </span>elif isinstance(template_name_or_list, Template):</pre>
-<pre class="line after"><span class="ws">            </span>return template_name_or_list</pre>
-<pre class="line after"><span class="ws">        </span>return self.select_template(template_name_or_list, parent, globals)</pre>
-<pre class="line after"><span class="ws"></span> </pre>
-<pre class="line after"><span class="ws">    </span>def from_string(</pre></div>
-</div>
+            {# Status filter (counts come from the DB) #}
+            {% set base = '?embed=1&' if embed else '?' %}
+            <div class="status-filter">
+                <a class="btn btn-sm {{ 'btn-primary' if status == 'all' else 'btn-outline-primary' }}"
+                    href="{{ base }}status=all">
+                    All <span class="badge bg-light text-dark">{{ counts_total }}</span>
+                </a>
+                {% for s in statuses %}
+                <a class="btn btn-sm {{ 'btn-primary' if status == s else 'btn-outline-primary' }}"
+                    href="{{ base }}status={{ s | urlencode }}">
+                    {{ s }} <span class="badge bg-light text-dark">{{ counts[s] }}</span>
+                </a>
+                {% endfor %}
+            </div>
+            <hr>
 
-<li><div class="frame" id="frame-139937732686904">
-  <h4>File <cite class="filename">"/var/www/camera_offline_record/venv/lib/python3.6/site-packages/jinja2/environment.py"</cite>,
-      line <em class="line">997</em>,
-      in <code class="function">get_template</code></h4>
-  <div class="source library"><pre class="line before"><span class="ws">        </span>if isinstance(name, Template):</pre>
-<pre class="line before"><span class="ws">            </span>return name</pre>
-<pre class="line before"><span class="ws">        </span>if parent is not None:</pre>
-<pre class="line before"><span class="ws">            </span>name = self.join_path(name, parent)</pre>
-<pre class="line before"><span class="ws"></span> </pre>
-<pre class="line current"><span class="ws">        </span>return self._load_template(name, globals)</pre>
-<pre class="line after"><span class="ws"></span> </pre>
-<pre class="line after"><span class="ws">    </span>@internalcode</pre>
-<pre class="line after"><span class="ws">    </span>def select_template(</pre>
-<pre class="line after"><span class="ws">        </span>self,</pre>
-<pre class="line after"><span class="ws">        </span>names: t.Iterable[t.Union[str, &quot;Template&quot;]],</pre></div>
-</div>
+            <div class="table-container">
 
-<li><div class="frame" id="frame-139937810786512">
-  <h4>File <cite class="filename">"/var/www/camera_offline_record/venv/lib/python3.6/site-packages/jinja2/environment.py"</cite>,
-      line <em class="line">958</em>,
-      in <code class="function">_load_template</code></h4>
-  <div class="source library"><pre class="line before"><span class="ws">                </span>if globals:</pre>
-<pre class="line before"><span class="ws">                    </span>template.globals.update(globals)</pre>
-<pre class="line before"><span class="ws"></span> </pre>
-<pre class="line before"><span class="ws">                </span>return template</pre>
-<pre class="line before"><span class="ws"></span> </pre>
-<pre class="line current"><span class="ws">        </span>template = self.loader.load(self, name, self.make_globals(globals))</pre>
-<pre class="line after"><span class="ws"></span> </pre>
-<pre class="line after"><span class="ws">        </span>if self.cache is not None:</pre>
-<pre class="line after"><span class="ws">            </span>self.cache[cache_key] = template</pre>
-<pre class="line after"><span class="ws">        </span>return template</pre>
-<pre class="line after"><span class="ws"></span> </pre></div>
-</div>
+                <table id="dataTable" class="table table-hover custom-table">
 
-<li><div class="frame" id="frame-139937668624336">
-  <h4>File <cite class="filename">"/var/www/camera_offline_record/venv/lib/python3.6/site-packages/jinja2/loaders.py"</cite>,
-      line <em class="line">125</em>,
-      in <code class="function">load</code></h4>
-  <div class="source library"><pre class="line before"><span class="ws">        </span>if globals is None:</pre>
-<pre class="line before"><span class="ws">            </span>globals = {}</pre>
-<pre class="line before"><span class="ws"></span> </pre>
-<pre class="line before"><span class="ws">        </span># first we try to get the source for this template together</pre>
-<pre class="line before"><span class="ws">        </span># with the filename and the uptodate function.</pre>
-<pre class="line current"><span class="ws">        </span>source, filename, uptodate = self.get_source(environment, name)</pre>
-<pre class="line after"><span class="ws"></span> </pre>
-<pre class="line after"><span class="ws">        </span># try to load the code from the bytecode cache if there is a</pre>
-<pre class="line after"><span class="ws">        </span># bytecode cache configured.</pre>
-<pre class="line after"><span class="ws">        </span>bcc = environment.bytecode_cache</pre>
-<pre class="line after"><span class="ws">        </span>if bcc is not None:</pre></div>
-</div>
+                    <thead>
 
-<li><div class="frame" id="frame-139937557833936">
-  <h4>File <cite class="filename">"/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/templating.py"</cite>,
-      line <em class="line">59</em>,
-      in <code class="function">get_source</code></h4>
-  <div class="source library"><pre class="line before"><span class="ws">    </span>def get_source(  # type: ignore</pre>
-<pre class="line before"><span class="ws">        </span>self, environment: Environment, template: str</pre>
-<pre class="line before"><span class="ws">    </span>) -&gt; t.Tuple[str, t.Optional[str], t.Optional[t.Callable]]:</pre>
-<pre class="line before"><span class="ws">        </span>if self.app.config[&quot;EXPLAIN_TEMPLATE_LOADING&quot;]:</pre>
-<pre class="line before"><span class="ws">            </span>return self._get_source_explained(environment, template)</pre>
-<pre class="line current"><span class="ws">        </span>return self._get_source_fast(environment, template)</pre>
-<pre class="line after"><span class="ws"></span> </pre>
-<pre class="line after"><span class="ws">    </span>def _get_source_explained(</pre>
-<pre class="line after"><span class="ws">        </span>self, environment: Environment, template: str</pre>
-<pre class="line after"><span class="ws">    </span>) -&gt; t.Tuple[str, t.Optional[str], t.Optional[t.Callable]]:</pre>
-<pre class="line after"><span class="ws">        </span>attempts = []</pre></div>
-</div>
+                        <tr>
+                            <th class="id-col">
+                                ID
+                            </th>
+                            {% for col in columns %}
 
-<li><div class="frame" id="frame-139937557834160">
-  <h4>File <cite class="filename">"/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/templating.py"</cite>,
-      line <em class="line">92</em>,
-      in <code class="function">_get_source_fast</code></h4>
-  <div class="source library"><pre class="line before"><span class="ws">    </span>def _get_source_fast(</pre>
-<pre class="line before"><span class="ws">        </span>self, environment: Environment, template: str</pre>
-<pre class="line before"><span class="ws">    </span>) -&gt; t.Tuple[str, t.Optional[str], t.Optional[t.Callable]]:</pre>
-<pre class="line before"><span class="ws">        </span>for _srcobj, loader in self._iter_loaders(template):</pre>
-<pre class="line before"><span class="ws">            </span>try:</pre>
-<pre class="line current"><span class="ws">                </span>return loader.get_source(environment, template)</pre>
-<pre class="line after"><span class="ws">            </span>except TemplateNotFound:</pre>
-<pre class="line after"><span class="ws">                </span>continue</pre>
-<pre class="line after"><span class="ws">        </span>raise TemplateNotFound(template)</pre>
-<pre class="line after"><span class="ws"></span> </pre>
-<pre class="line after"><span class="ws">    </span>def _iter_loaders(</pre></div>
-</div>
+                            <th>
+                                {{ col }}
+                                <i class="fa-solid fa-sort sort-icon"></i>
+                            </th>
 
-<li><div class="frame" id="frame-139937557833600">
-  <h4>File <cite class="filename">"/var/www/camera_offline_record/venv/lib/python3.6/site-packages/jinja2/loaders.py"</cite>,
-      line <em class="line">201</em>,
-      in <code class="function">get_source</code></h4>
-  <div class="source library"><pre class="line before"><span class="ws">            </span>filename = os.path.join(searchpath, *pieces)</pre>
-<pre class="line before"><span class="ws">            </span>f = open_if_exists(filename)</pre>
-<pre class="line before"><span class="ws">            </span>if f is None:</pre>
-<pre class="line before"><span class="ws">                </span>continue</pre>
-<pre class="line before"><span class="ws">            </span>try:</pre>
-<pre class="line current"><span class="ws">                </span>contents = f.read().decode(self.encoding)</pre>
-<pre class="line after"><span class="ws">            </span>finally:</pre>
-<pre class="line after"><span class="ws">                </span>f.close()</pre>
-<pre class="line after"><span class="ws"></span> </pre>
-<pre class="line after"><span class="ws">            </span>mtime = os.path.getmtime(filename)</pre>
-<pre class="line after"><span class="ws"></span> </pre></div>
-</div>
-</ul>
-  <blockquote>UnicodeDecodeError: &#x27;utf-8&#x27; codec can&#x27;t decode byte 0xed in position 16506: invalid continuation byte</blockquote>
-</div>
+                            {% endfor %}
+                            <th class="action-col">Action</th>
 
-<div class="plain">
-    <p>
-      This is the Copy/Paste friendly version of the traceback.
-    </p>
-    <textarea cols="50" rows="10" name="code" readonly>Traceback (most recent call last):
-  File &quot;/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/app.py&quot;, line 2091, in __call__
-    return self.wsgi_app(environ, start_response)
-  File &quot;/var/www/camera_offline_record/venv/lib/python3.6/site-packages/werkzeug/middleware/proxy_fix.py&quot;, line 187, in __call__
-    return self.app(environ, start_response)
-  File &quot;/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/app.py&quot;, line 2076, in wsgi_app
-    response = self.handle_exception(e)
-  File &quot;/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/app.py&quot;, line 2073, in wsgi_app
-    response = self.full_dispatch_request()
-  File &quot;/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/app.py&quot;, line 1518, in full_dispatch_request
-    rv = self.handle_user_exception(e)
-  File &quot;/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/app.py&quot;, line 1516, in full_dispatch_request
-    rv = self.dispatch_request()
-  File &quot;/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/app.py&quot;, line 1502, in dispatch_request
-    return self.ensure_sync(self.view_functions[rule.endpoint])(**req.view_args)
-  File &quot;/var/www/camera_offline_record/app.py&quot;, line 128, in camera_offline
-    logged_in=bool(current_user()),
-  File &quot;/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/templating.py&quot;, line 148, in render_template
-    ctx.app.jinja_env.get_or_select_template(template_name_or_list),
-  File &quot;/var/www/camera_offline_record/venv/lib/python3.6/site-packages/jinja2/environment.py&quot;, line 1068, in get_or_select_template
-    return self.get_template(template_name_or_list, parent, globals)
-  File &quot;/var/www/camera_offline_record/venv/lib/python3.6/site-packages/jinja2/environment.py&quot;, line 997, in get_template
-    return self._load_template(name, globals)
-  File &quot;/var/www/camera_offline_record/venv/lib/python3.6/site-packages/jinja2/environment.py&quot;, line 958, in _load_template
-    template = self.loader.load(self, name, self.make_globals(globals))
-  File &quot;/var/www/camera_offline_record/venv/lib/python3.6/site-packages/jinja2/loaders.py&quot;, line 125, in load
-    source, filename, uptodate = self.get_source(environment, name)
-  File &quot;/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/templating.py&quot;, line 59, in get_source
-    return self._get_source_fast(environment, template)
-  File &quot;/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/templating.py&quot;, line 92, in _get_source_fast
-    return loader.get_source(environment, template)
-  File &quot;/var/www/camera_offline_record/venv/lib/python3.6/site-packages/jinja2/loaders.py&quot;, line 201, in get_source
-    contents = f.read().decode(self.encoding)
-UnicodeDecodeError: &#x27;utf-8&#x27; codec can&#x27;t decode byte 0xed in position 16506: invalid continuation byte</textarea>
-</div>
-<div class="explanation">
-  The debugger caught an exception in your WSGI application.  You can now
-  look at the traceback which led to the error.  <span class="nojavascript">
-  If you enable JavaScript you can also use additional features such as code
-  execution (if the evalex feature is enabled), automatic pasting of the
-  exceptions and much more.</span>
-</div>
-      <div class="footer">
-        Brought to you by <strong class="arthur">DON'T PANIC</strong>, your
-        friendly Werkzeug powered traceback interpreter.
-      </div>
-    </div>
+                        </tr>
 
-    <div class="pin-prompt">
-      <div class="inner">
-        <h3>Console Locked</h3>
-        <p>
-          The console is locked and needs to be unlocked by entering the PIN.
-          You can find the PIN printed out on the standard output of your
-          shell that runs the server.
-        <form>
-          <p>PIN:
-            <input type=text name=pin size=14>
-            <input type=submit name=btn value="Confirm Pin">
-        </form>
-      </div>
-    </div>
-  </body>
+                    </thead>
+
+
+                    <tbody>
+
+                        {% for row in rows %}
+
+                        <tr>
+                            <td class="id-col">
+                                {{ loop.index }}
+                            </td>
+                            {% for cell in row %}
+                            <td>
+                                {% if cell in ['NaT', 'None', 'NULL', 'nan'] %}
+                                {% else %}
+                                {{ cell }}
+                                {% endif %}
+                            </td>
+                            {% endfor %}
+
+                            <td class="action-col">
+                                <button class="btn btn-sm btn-warning btnEditRow" title="Edit">
+                                    <i class="fa fa-pen"></i>
+                                </button>
+                            </td>
+
+                        </tr>
+
+                        {% endfor %}
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </div>
+
+        <script src="{{ url_for('static', filename='js/jquery-3.7.1.min.js') }}"></script>
+
+        <script src="{{ url_for('static', filename='js/bootstrap.bundle.min.js') }}"></script>
+
+        <script src="{{ url_for('static', filename='js/jquery.dataTables.min.js') }}"></script>
+
+        <script src="{{ url_for('static', filename='js/dataTables.bootstrap5.min.js') }}"></script>
+
+        <script>
+            // ===== Login (shared LDAP with the dashboard) =====
+            var LOGGED_IN = {{ 'true' if logged_in else 'false' }};
+            var URL_LOGIN = "{{ url_for('api_login') }}";
+            var URL_LOGOUT = "{{ url_for('api_logout') }}";
+            var URL_EDIT = "{{ url_for('edit_camera_offline') }}";
+            var pendingAfterLogin = null;
+
+            function notifyParent(type) {
+                if (window.parent && window.parent !== window) {
+                    window.parent.postMessage({ type: type }, '*');
+                }
+            }
+
+            // Dashboard closes the popup -> log out
+            window.addEventListener('message', function (e) {
+                if (e.data && e.data.type === 'logout') {
+                    fetch(URL_LOGOUT, { method: 'POST', credentials: 'same-origin' });
+                    LOGGED_IN = false;
+                }
+            });
+
+            function cleanupModal() {
+                document.querySelectorAll(".modal-backdrop").forEach(el => el.remove());
+                if (!document.querySelector(".modal.show")) {
+                    document.body.classList.remove("modal-open");
+                    document.body.style = "";
+                }
+            }
+
+            function requireLogin(cb) {
+                if (LOGGED_IN) { cb(); return; }
+                pendingAfterLogin = cb;
+                document.getElementById("loginUser").value = "";
+                document.getElementById("loginPass").value = "";
+                document.getElementById("loginError").textContent = "";
+                bootstrap.Modal.getOrCreateInstance(document.getElementById("loginModal")).show();
+                setTimeout(function () { document.getElementById("loginUser").focus(); }, 300);
+            }
+
+            async function submitLogin() {
+                const username = document.getElementById("loginUser").value.trim();
+                const password = document.getElementById("loginPass").value;
+                const errEl = document.getElementById("loginError");
+                const btn = document.getElementById("btnLoginSubmit");
+
+                if (!username || !password) {
+                    errEl.textContent = "Please fill username | password";
+                    return;
+                }
+
+                btn.disabled = true;
+                errEl.textContent = "";
+                try {
+                    const response = await fetch(URL_LOGIN, {
+                        method: "POST",
+                        credentials: "same-origin",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ username: username, password: password })
+                    });
+                    const result = await response.json();
+
+                    if (response.ok && result.success) {
+                        LOGGED_IN = true;
+                        const modalEl = document.getElementById("loginModal");
+                        // Wait until the login box is fully closed before opening the edit form
+                        modalEl.addEventListener("hidden.bs.modal", function once() {
+                            modalEl.removeEventListener("hidden.bs.modal", once);
+                            cleanupModal();
+                            const cb = pendingAfterLogin;
+                            pendingAfterLogin = null;
+                            if (cb) cb();
+                        });
+                        bootstrap.Modal.getInstance(modalEl).hide();
+                    } else {
+                        errEl.textContent = result.message || "Login failed!";
+                        document.getElementById("loginPass").value = "";
+                        document.getElementById("loginPass").focus();
+                    }
+                } catch (err) {
+                    errEl.textContent = "Connect Server Error!";
+                } finally {
+                    btn.disabled = false;
+                }
+            }
+
+            document.addEventListener("DOMContentLoaded", function () {
+                document.getElementById("btnLoginSubmit").addEventListener("click", submitLogin);
+                document.getElementById("loginPass").addEventListener("keydown", function (e) {
+                    if (e.key === "Enter") submitLogin();
+                });
+            });
+        </script>
+
+        <script>
+
+            document.addEventListener("DOMContentLoaded", function () {
+                function showMessage(message, type) {
+
+                    const msgBox =
+                        document.getElementById("messageBox");
+
+                    msgBox.innerHTML = `
+        <div class="alert alert-${type} alert-dismissible fade show"
+             role="alert">
+
+            ${message}
+
+            <button
+                type="button"
+                class="btn-close"
+                data-bs-dismiss="alert">
+            </button>
+
+        </div>
+    `;
+
+                    setTimeout(() => {
+
+                        msgBox.innerHTML = "";
+
+                    }, 30000);
+
+                }
+                // EDIT
+
+                let modalMode = "edit";
+
+                function openEditModal(tr) {
+                    modalMode = "edit";
+                    window.oldExceptionType = "";
+                    document.querySelector(
+                        "#editModal .modal-title"
+                    ).innerText = "Edit Record";
+
+                    document.getElementById(
+                        "btnModalSave"
+                    ).innerText = "Update";
+                    const modalEl = document.getElementById("editModal");
+                    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+                    modal.show();
+
+                    const cells = $(tr).find("td");
+
+                    document
+                        .querySelectorAll("#editModal .modal-field")
+                        .forEach(field => {
+
+                            const idx = parseInt(field.dataset.column) + 1;
+
+                            if (cells[idx]) {
+
+                                let value = cells[idx].innerText.trim();
+
+                                if (
+                                    value === "None" ||
+                                    value === "NULL" ||
+                                    value === "null" ||
+                                    value === "NaT"
+                                ) {
+                                    value = "";
+                                }
+
+                                field.value = value;
+
+                                if (field.tagName === "SELECT") {
+                                    $(field).val(value).trigger("change");
+                                }
+                            }
+                        });
+                }
+
+                // Click edit -> must log in first
+                $(document).on(
+                    "click",
+                    ".btnEditRow",
+                    function () {
+                        const tr = $(this).closest("tr")[0];
+                        requireLogin(function () { openEditModal(tr); });
+                    }
+                );
+                document.getElementById("editModal")
+                    .addEventListener(
+                        "hidden.bs.modal",
+                        function () {
+
+                            document
+                                .querySelectorAll(".modal-backdrop")
+                                .forEach(el => el.remove());
+
+                            document.body.classList.remove("modal-open");
+
+                            document.body.style = "";
+                        }
+                    );
+                document.getElementById("btnModalSave")
+                    ?.addEventListener("click", async function () {
+
+                        const data = {};
+
+                        document
+                            .querySelectorAll("#editModal .modal-field")
+                            .forEach(input => {
+
+                                data[input.dataset.name] = input.value;
+
+                            });
+
+                        if (!data.nvr_ip || !data.nvr_cameraid) {
+
+                            alert("Invalid Record");
+                            return;
+
+                        }
+                        if (!data.process_reason || data.process_reason.trim() === "") {
+
+                            alert("Process Reason is required.");
+                            return;
+
+                        }
+                        if (!data.process_remark || data.process_remark.trim() === "") {
+
+                            alert("Process Remark is required.");
+                            return;
+
+                        }
+
+                        const response = await fetch(
+                            URL_EDIT,
+                            {
+                                method: "POST",
+                                credentials: "same-origin",
+                                headers: {
+                                    "Content-Type": "application/json"
+                                },
+                                body: JSON.stringify(data)
+                            }
+                        );
+
+                        const result = await response.json();
+
+                        if (response.status === 401) {
+                            // Session expired -> log in again
+                            LOGGED_IN = false;
+                            alert("Session expired, please log in again.");
+                            bootstrap.Modal.getInstance(document.getElementById("editModal")).hide();
+                            return;
+                        }
+
+                        if (result.success) {
+
+                            alert("Update Success");
+
+                            notifyParent("process-updated");
+
+                            bootstrap.Modal
+                                .getInstance(
+                                    document.getElementById("editModal")
+                                )
+                                .hide();
+
+                            location.reload();
+
+                        } else {
+
+                            alert(result.message);
+
+                        }
+
+                    });
+
+            });
+
+        </script>
+        <script>
+
+            $(document).ready(function () {
+
+                document
+                    .querySelectorAll('[data-bs-toggle="tooltip"]')
+                    .forEach(el => {
+                        bootstrap.Tooltip.getOrCreateInstance(el);
+                    });
+
+                $('#dataTable').on('draw.dt', function () {
+
+                    document
+                        .querySelectorAll('[data-bs-toggle="tooltip"]')
+                        .forEach(el => {
+
+                            bootstrap.Tooltip.getOrCreateInstance(el);
+
+                        });
+
+                });
+
+            });
+
+        </script>
+
+        <!-- Login Modal (LDAP login, shared with the dashboard) -->
+        <div class="modal fade" id="loginModal" tabindex="-1">
+            <div class="modal-dialog modal-dialog-centered" style="max-width:360px;">
+                <div class="modal-content">
+                    <div class="modal-header bg-primary text-white">
+                        <h5 class="modal-title">&#128274; Login</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label" for="loginUser">Username</label>
+                            <input type="text" id="loginUser" class="form-control" autocomplete="username">
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label" for="loginPass">Password</label>
+                            <input type="password" id="loginPass" class="form-control" autocomplete="current-password">
+                        </div>
+                        <div id="loginError" class="login-error"></div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="button" id="btnLoginSubmit" class="btn btn-primary">Login</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal fade" id="editModal" tabindex="-1">
+
+            <div class="modal-dialog modal-lg modal-dialog-scrollable">
+
+                <div class="modal-content">
+
+                    <div class="modal-header bg-primary text-white">
+
+                        <h5 class="modal-title">
+                            Edit Record
+                        </h5>
+
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal">
+                        </button>
+
+                    </div>
+                    <div class="modal-body">
+                        <div class="row">
+
+                            {% for col in db_columns %}
+
+                            <div class="col-md-4 mb-3">
+
+                                <label class="form-label">
+                                    {{ col }}
+                                </label>
+
+                                {% if col == 'process_status' %}
+
+                                <select class="form-select modal-field" data-column="{{ loop.index0 }}"
+                                    data-name="{{ col }}">
+                                    <option value="Not Start">Not Start</option>
+                                    <option value="Ongoing">Ongoing</option>
+                                    <option value="Close">Close</option>
+                                </select>
+                                {% elif col == 'process_reason' %}
+
+                                <select class="form-select modal-field" data-column="{{ loop.index0 }}"
+                                    data-name="{{ col }}">
+                                    <option value=""></option>
+                                    <option value="&#35745;&#21010;&#20869;&#31227;&#36716;&#65292;&#29366;&#24577;&#27491;&#24120;">&#35745;&#21010;&#20869;&#31227;&#36716;&#65292;&#29366;&#24577;&#27491;&#24120;</option>
+                                    <option value="&#34987;&#20154;&#20026;&#31169;&#33258;&#36974;&#25377;&#25110;&#31227;&#20301;">&#34987;&#20154;&#20026;&#31169;&#33258;&#36974;&#25377;&#25110;&#31227;&#20301;</option>
+                                    <option value="&#36135;&#29289;/&#35774;&#22791;&#36974;&#25377;">&#36135;&#29289;/&#35774;&#22791;&#36974;&#25377;</option>
+                                    <option value="&#20154;&#20026;&#25925;&#24847;&#30772;&#22351;">&#20154;&#20026;&#25925;&#24847;&#30772;&#22351;</option>
+                                    <option value="&#20854;&#23427;(&#35831;&#22312;Remark&#22791;&#27880;)">&#20854;&#23427;(&#35831;&#22312;Remark&#22791;&#27880;)</option>
+                                </select>
+                                {% elif col == 'process_remark' %}
+
+                                <input type="text" class="form-control modal-field" data-column="{{ loop.index0 }}"
+                                    data-name="process_remark">
+                                {% else %}
+
+                                <input type="text" class="form-control modal-field readonly-field"
+                                    data-column="{{ loop.index0 }}" data-name="{{ col }}" readonly>
+
+                                {% endif %}
+
+                            </div>
+
+                            {% endfor %}
+
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+
+                            Cancel
+
+                        </button>
+
+                        <button type="button" id="btnModalSave" class="btn btn-primary">
+
+                            Update
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+        <script>
+            let table;
+            $(function () {
+
+                table = $('#dataTable').DataTable({
+                    ordering: true,
+                    searching: false,
+                    paging: false,
+                    info: false,
+                    lengthChange: false
+                });
+
+            });
+        </script>
+
+</body>
+
 </html>
-
-<!--
-
-Traceback (most recent call last):
-  File "/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/app.py", line 2091, in __call__
-    return self.wsgi_app(environ, start_response)
-  File "/var/www/camera_offline_record/venv/lib/python3.6/site-packages/werkzeug/middleware/proxy_fix.py", line 187, in __call__
-    return self.app(environ, start_response)
-  File "/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/app.py", line 2076, in wsgi_app
-    response = self.handle_exception(e)
-  File "/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/app.py", line 2073, in wsgi_app
-    response = self.full_dispatch_request()
-  File "/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/app.py", line 1518, in full_dispatch_request
-    rv = self.handle_user_exception(e)
-  File "/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/app.py", line 1516, in full_dispatch_request
-    rv = self.dispatch_request()
-  File "/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/app.py", line 1502, in dispatch_request
-    return self.ensure_sync(self.view_functions[rule.endpoint])(**req.view_args)
-  File "/var/www/camera_offline_record/app.py", line 128, in camera_offline
-    logged_in=bool(current_user()),
-  File "/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/templating.py", line 148, in render_template
-    ctx.app.jinja_env.get_or_select_template(template_name_or_list),
-  File "/var/www/camera_offline_record/venv/lib/python3.6/site-packages/jinja2/environment.py", line 1068, in get_or_select_template
-    return self.get_template(template_name_or_list, parent, globals)
-  File "/var/www/camera_offline_record/venv/lib/python3.6/site-packages/jinja2/environment.py", line 997, in get_template
-    return self._load_template(name, globals)
-  File "/var/www/camera_offline_record/venv/lib/python3.6/site-packages/jinja2/environment.py", line 958, in _load_template
-    template = self.loader.load(self, name, self.make_globals(globals))
-  File "/var/www/camera_offline_record/venv/lib/python3.6/site-packages/jinja2/loaders.py", line 125, in load
-    source, filename, uptodate = self.get_source(environment, name)
-  File "/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/templating.py", line 59, in get_source
-    return self._get_source_fast(environment, template)
-  File "/var/www/camera_offline_record/venv/lib/python3.6/site-packages/flask/templating.py", line 92, in _get_source_fast
-    return loader.get_source(environment, template)
-  File "/var/www/camera_offline_record/venv/lib/python3.6/site-packages/jinja2/loaders.py", line 201, in get_source
-    contents = f.read().decode(self.encoding)
-UnicodeDecodeError: 'utf-8' codec can't decode byte 0xed in position 16506: invalid continuation byte
-
--->
