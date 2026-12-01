@@ -1,34 +1,42 @@
-Gunicorn đã chạy đúng ở cổng 5002 (3 tiến trình `-w 2 -b 127.0.0.1:5002 app:app`), nhưng `curl` trả về **500 Internal Server Error**. Trang trả lỗi chung chung nên chưa biết lỗi cụ thể, bạn cần xem traceback.
+[nifi@vnarmnifiq01 conf.d]$ curl -s "http://127.0.0.1:5002/?embed=1&status=all" | head
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">
+<title>500 Internal Server Error</title>
+<h1>Internal Server Error</h1>
+<p>The server encountered an internal error and was unable to complete your request. Either the server is overloaded or there is an error in the application.</p>
 
-## Gợi ý từ kết quả hiện có
 
-Header có dòng `Set-Cookie: session=; Expires=1970...`. Dòng này do hàm `current_user()` tạo ra, mà hàm đó chỉ chạy **sau khi** hai truy vấn DB (đọc bảng và đếm trạng thái) đã xong. Nghĩa là kết nối DB nhiều khả năng ổn. Lỗi nhiều khả năng nằm ở bước `render_template`, thường là:
-
-- Không tìm thấy template (`TemplateNotFound`): file `camera_offline_record.html` không nằm trong `templates/` cạnh `app.py`.
-- Lỗi trong template khi hiển thị (thiếu biến hoặc sai cú pháp Jinja).
-
-Đây mới là suy đoán, cần traceback để chắc chắn.
-
-## Xem traceback
-
-Gunicorn đang chạy ở terminal `pts/1` (tiến trình do root khởi động trong một cửa sổ), lỗi sẽ in ở cửa sổ đó. Cách nhanh hơn là dừng nó và chạy lại ở foreground:
-
-```bash
-sudo kill 997700            # tiến trình cha gunicorn 5002 (PID trong ảnh)
-cd /var/www/camera_offline_record
-NODE_LOGIN_URL=http://127.0.0.1:3000/api/login SESSION_SECURE=1 SESSION_SAMESITE=Lax \
-FLASK_SECRET_KEY='doi-thanh-chuoi-ngau-nhien-dai' \
-./venv/bin/gunicorn -w 2 -b 127.0.0.1:5002 --access-logfile - --error-logfile - app:app
-```
-
-Mở một cửa sổ khác chạy `curl -s "http://127.0.0.1:5002/?embed=1&status=all" | head`, rồi nhìn cửa sổ gunicorn. Dòng cuối của traceback sẽ cho biết lỗi (ví dụ `jinja2.exceptions.TemplateNotFound: camera_offline_record.html`). Bạn chụp lại phần traceback gửi mình.
-
-## Kiểm tra song song
-
-```bash
-ls -R /var/www/camera_offline_record | head -30
-```
-
-Cần có đủ `app.py`, `database.py`, `templates/camera_offline_record.html` và thư mục `static/`. Nếu template đang nằm cạnh `app.py` hoặc tên khác, chuyển vào `templates/`.
-
-Sau khi sửa xong, bạn nhớ chạy lại Flask bằng pm2 như đã hướng dẫn thay vì để nó chạy trong cửa sổ terminal, vì đóng cửa sổ là dừng.
+[2026-12-01 14:03:55 +0700] [1001296] [INFO] Starting gunicorn 21.2.0
+[2026-12-01 14:03:55 +0700] [1001296] [INFO] Listening at: http://127.0.0.1:5002 (1001296)
+[2026-12-01 14:03:55 +0700] [1001296] [INFO] Using worker: sync
+[2026-12-01 14:03:55 +0700] [1001305] [INFO] Booting worker with pid: 1001305
+[2026-12-01 14:03:55 +0700] [1001313] [INFO] Booting worker with pid: 1001313
+[2026-12-01 14:04:08,034] ERROR in app: Exception on / [GET]
+Traceback (most recent call last):
+  File "/var/www/camera_offline_record/venv/lib64/python3.6/site-packages/flask/app.py", line 2073, in wsgi_app
+    response = self.full_dispatch_request()
+  File "/var/www/camera_offline_record/venv/lib64/python3.6/site-packages/flask/app.py", line 1518, in full_dispatch_request
+    rv = self.handle_user_exception(e)
+  File "/var/www/camera_offline_record/venv/lib64/python3.6/site-packages/flask/app.py", line 1516, in full_dispatch_request
+    rv = self.dispatch_request()
+  File "/var/www/camera_offline_record/venv/lib64/python3.6/site-packages/flask/app.py", line 1502, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**req.view_args)
+  File "/var/www/camera_offline_record/app.py", line 128, in camera_offline
+    logged_in=bool(current_user()),
+  File "/var/www/camera_offline_record/venv/lib64/python3.6/site-packages/flask/templating.py", line 148, in render_template
+    ctx.app.jinja_env.get_or_select_template(template_name_or_list),
+  File "/var/www/camera_offline_record/venv/lib64/python3.6/site-packages/jinja2/environment.py", line 1068, in get_or_select_template
+    return self.get_template(template_name_or_list, parent, globals)
+  File "/var/www/camera_offline_record/venv/lib64/python3.6/site-packages/jinja2/environment.py", line 997, in get_template
+    return self._load_template(name, globals)
+  File "/var/www/camera_offline_record/venv/lib64/python3.6/site-packages/jinja2/environment.py", line 958, in _load_template
+    template = self.loader.load(self, name, self.make_globals(globals))
+  File "/var/www/camera_offline_record/venv/lib64/python3.6/site-packages/jinja2/loaders.py", line 125, in load
+    source, filename, uptodate = self.get_source(environment, name)
+  File "/var/www/camera_offline_record/venv/lib64/python3.6/site-packages/flask/templating.py", line 59, in get_source
+    return self._get_source_fast(environment, template)
+  File "/var/www/camera_offline_record/venv/lib64/python3.6/site-packages/flask/templating.py", line 92, in _get_source_fast
+    return loader.get_source(environment, template)
+  File "/var/www/camera_offline_record/venv/lib64/python3.6/site-packages/jinja2/loaders.py", line 201, in get_source
+    contents = f.read().decode(self.encoding)
+UnicodeDecodeError: 'utf-8' codec can't decode byte 0xed in position 16506: invalid continuation byte
+127.0.0.1 - - [01/Dec/2026:14:04:08 +0700] "GET /?embed=1&status=all HTTP/1.1" 500 290 "-" "curl/7.61.1"
