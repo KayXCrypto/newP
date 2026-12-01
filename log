@@ -1,217 +1,552 @@
-import os
-import time
-from datetime import datetime
+<!DOCTYPE html>
+<html lang="en">
 
-import pandas as pd
-import requests
-from flask import Flask, render_template, request, jsonify, session
-from sqlalchemy import text
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Camera Offline Record</title>
+    <!-- <link rel="icon" type="image/png" href="{{ url_for('static', filename='OT4.png') }}?v=1">-->
 
-from database import engine
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap.min.css') }}">
 
-app = Flask(__name__)
-app.secret_key = os.environ.get("FLASK_SECRET_KEY", "WVN_PORTAL_2026")
+    <link rel="stylesheet" href="{{ url_for('static', filename='fontawesome/css/all.min.css') }}">
 
-# Trang được nhúng trong iframe của dashboard:
-#  - Cùng domain (khuyên dùng, reverse proxy): để mặc định (Lax)
-#  - Khác domain / site: SESSION_SAMESITE=None và SESSION_SECURE=1 (bắt buộc https)
-app.config.update(
-    SESSION_COOKIE_HTTPONLY=True,
-    SESSION_COOKIE_SAMESITE=os.environ.get("SESSION_SAMESITE", "Lax"),
-    SESSION_COOKIE_SECURE=os.environ.get("SESSION_SECURE", "0") == "1",
-)
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 
-# Đăng nhập dùng chung LDAP với server Node (server.js -> POST /api/login)
-NODE_LOGIN_URL = os.environ.get("NODE_LOGIN_URL", "http://localhost:3000/api/login")
-SESSION_TTL_SEC = 30 * 60
+    <style>
+        .status-filter { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+        /* Khi nhúng trong popup của dashboard: gọn hơn, bảng cuộn trong khung */
+        body.embed .container-fluid { padding-top: 8px !important; }
+        body.embed .table-container { overflow: auto; max-height: calc(100vh - 90px); }
+        .login-error { color: #dc3545; font-size: 13px; min-height: 18px; margin-top: 8px; }
+    </style>
+</head>
 
-TABLE = "itsec_camera_offline_record"
-STATUSES = ["Not Start", "Ongoing", "Close"]
+<body class="{{ 'embed' if embed else '' }}">
+    <!-- Main -->
+    <div class="container-fluid pt-3">
 
+        {% if not embed %}
+        <h1 id="page-title">{{ table_title }}</h1>
+        {% endif %}
+        <div class="card-panel">
 
-def current_user():
-    """Trả về username nếu phiên đăng nhập còn hạn (30 phút, gia hạn khi còn dùng)."""
-    user = session.get("user")
-    login_at = session.get("login_at", 0)
-    if not user or time.time() - login_at > SESSION_TTL_SEC:
-        session.clear()
-        return None
-    session["login_at"] = time.time()
-    return user
+            <div id="messageBox"></div>
 
+            {# Bộ lọc trạng thái (số lượng lấy từ DB) #}
+            {% set base = '?embed=1&' if embed else '?' %}
+            <div class="status-filter">
+                <a class="btn btn-sm {{ 'btn-primary' if status == 'all' else 'btn-outline-primary' }}"
+                    href="{{ base }}status=all">
+                    All <span class="badge bg-light text-dark">{{ counts_total }}</span>
+                </a>
+                {% for s in statuses %}
+                <a class="btn btn-sm {{ 'btn-primary' if status == s else 'btn-outline-primary' }}"
+                    href="{{ base }}status={{ s | urlencode }}">
+                    {{ s }} <span class="badge bg-light text-dark">{{ counts[s] }}</span>
+                </a>
+                {% endfor %}
+            </div>
+            <hr>
 
-def status_counts():
-    sql = text(f"""
-        SELECT process_status, COUNT(*) AS total
-        FROM {TABLE}
-        WHERE process_status IN ('Not Start', 'Ongoing', 'Close')
-        GROUP BY process_status
-    """)
-    out = {s: 0 for s in STATUSES}
-    with engine.connect() as conn:
-        for row in conn.execute(sql):
-            if row[0] in out:
-                out[row[0]] = int(row[1])
-    return out
+            <div class="table-container">
 
+                <table id="dataTable" class="table table-hover custom-table">
 
-@app.route('/')
-def camera_offline():
-    # status: 'Not Start' | 'Ongoing' | 'Close' | 'all' (3 trạng thái) | không truyền (hiện toàn bộ như trước)
-    status = request.args.get('status', '').strip()
-    embed = request.args.get('embed') == '1'
+                    <thead>
 
-    where, params = "", {}
-    if status in STATUSES:
-        where, params = "WHERE process_status = :status", {"status": status}
-    elif status == 'all':
-        where = "WHERE process_status IN ('Not Start', 'Ongoing', 'Close')"
-    else:
-        status = ''
+                        <tr>
+                            <th class="id-col">
+                                ID
+                            </th>
+                            {% for col in columns %}
 
-    sql = f"""
-    SELECT
-        nvr_ip,
-        nvr_cameraid,
-        name,
-        ipaddress,
-        status,
-        offlineminute,
-        offlinetime,
-        onlinetime,
-        trandate,
-        updatedate,
-        remark,
-        excludecamera,
-        excludecreatedate,
-        excludeupdatedate,
-        insertdate,
-        process_status,
-        process_date,
-        process_user,
-        process_reason,
-        process_remark
-    FROM {TABLE}
-    {where}
-    ORDER BY insertdate DESC
-    """
+                            <th>
+                                {{ col }}
+                                <i class="fa-solid fa-sort sort-icon"></i>
+                            </th>
 
-    with engine.connect() as conn:
-        df = pd.read_sql(text(sql), conn, params=params)
-    df = df.astype(object).where(pd.notnull(df), '')
-    columns = list(df.columns)
-    db_columns = list(df.columns)
-    rows = df.values.tolist()
+                            {% endfor %}
+                            <th class="action-col">Action</th>
 
-    counts = status_counts()
+                        </tr>
 
-    return render_template(
-        "camera_offline_record.html",
-        table_title="Camera Offline Record",
-        columns=columns,
-        db_columns=db_columns,
-        rows=rows,
-        total_records=len(rows),
-        page=1,
-        page_size=len(rows),
-        total_pages=1,
-        query_params={},
-        embed=embed,
-        status=status,
-        statuses=STATUSES,
-        counts=counts,
-        counts_total=sum(counts.values()),
-        logged_in=bool(current_user()),
-    )
+                    </thead>
 
 
-# ---------------------------------------------------------------------------
-# Đăng nhập: chuyển tiếp sang server Node (LDAP) -> giống đăng nhập ở dashboard
-# ---------------------------------------------------------------------------
-@app.route('/api/login', methods=['POST'])
-def api_login():
-    data = request.get_json(silent=True) or {}
-    username = str(data.get('username') or '').strip()
-    password = str(data.get('password') or '')
+                    <tbody>
 
-    if not username or not password:
-        return jsonify({"success": False, "message": "Missing username or password"}), 400
+                        {% for row in rows %}
 
-    try:
-        r = requests.post(
-            NODE_LOGIN_URL,
-            json={"username": username, "password": password},
-            timeout=15,
-        )
-        body = r.json()
-    except Exception as e:
-        return jsonify({"success": False, "message": f"Cannot reach login service: {e}"}), 502
+                        <tr>
+                            <td class="id-col">
+                                {{ loop.index }}
+                            </td>
+                            {% for cell in row %}
+                            <td>
+                                {% if cell in ['NaT', 'None', 'NULL', 'nan'] %}
+                                {% else %}
+                                {{ cell }}
+                                {% endif %}
+                            </td>
+                            {% endfor %}
 
-    if r.ok and body.get("success"):
-        session.clear()
-        session["user"] = username
-        session["login_at"] = time.time()
-        return jsonify({"success": True})
+                            <td class="action-col">
+                                <button class="btn btn-sm btn-warning btnEditRow" title="Edit">
+                                    <i class="fa fa-pen"></i>
+                                </button>
+                            </td>
 
-    code = r.status_code if r.status_code in (400, 401, 403) else 401
-    return jsonify({"success": False, "message": body.get("message", "Login failed")}), code
+                        </tr>
 
+                        {% endfor %}
 
-@app.route('/api/logout', methods=['POST'])
-def api_logout():
-    session.clear()
-    return jsonify({"success": True})
+                    </tbody>
 
+                </table>
 
-# ---------------------------------------------------------------------------
-# Sửa bản ghi: bắt buộc đã đăng nhập, ghi tên người xử lý vào process_user
-# ---------------------------------------------------------------------------
-@app.route('/edit_camera_offline', methods=['POST'])
-def edit_camera_offline():
-    user = current_user()
-    if not user:
-        return jsonify({"success": False, "message": "Login required", "code": "LOGIN_REQUIRED"}), 401
+            </div>
 
-    data = request.get_json(silent=True) or {}
+        </div>
 
-    if data.get("process_status") not in STATUSES:
-        return jsonify({"success": False, "message": "Invalid Process Status."})
-    if not data.get("process_reason") or not str(data.get("process_reason")).strip():
-        return jsonify({"success": False, "message": "Process Reason is required."})
-    if not data.get("process_remark") or not str(data.get("process_remark")).strip():
-        return jsonify({"success": False, "message": "Process Remark is required."})
+        <script src="{{ url_for('static', filename='js/jquery-3.7.1.min.js') }}"></script>
 
-    with engine.begin() as conn:
-        result = conn.execute(text(f"""
-            UPDATE {TABLE}
-            SET
-                process_status = :process_status,
-                process_date = :process_date,
-                process_user = :process_user,
-                process_reason = :process_reason,
-                process_remark = :process_remark
-            WHERE
-                nvr_ip = :nvr_ip
-                AND nvr_cameraid = :nvr_cameraid
-                AND name = :name
-                AND ipaddress = :ipaddress
-        """), {
-            "process_status": data.get("process_status"),
-            "process_date": datetime.now(),
-            "process_user": user,
-            "process_reason": data.get("process_reason"),
-            "process_remark": data.get("process_remark"),
-            "nvr_ip": data.get("nvr_ip"),
-            "nvr_cameraid": data.get("nvr_cameraid"),
-            "name": data.get("name"),
-            "ipaddress": data.get("ipaddress"),
-        })
+        <script src="{{ url_for('static', filename='js/bootstrap.bundle.min.js') }}"></script>
 
-    if result.rowcount == 0:
-        return jsonify({"success": False, "message": "Record not found."})
+        <script src="{{ url_for('static', filename='js/jquery.dataTables.min.js') }}"></script>
 
-    return jsonify({"success": True})
+        <script src="{{ url_for('static', filename='js/dataTables.bootstrap5.min.js') }}"></script>
 
+        <script>
+            // ===== Đăng nhập (dùng chung LDAP với dashboard) =====
+            var LOGGED_IN = {{ 'true' if logged_in else 'false' }};
+            var pendingAfterLogin = null;
 
-if __name__ == "__main__":
-    app.run(debug=True)
+            function notifyParent(type) {
+                if (window.parent && window.parent !== window) {
+                    window.parent.postMessage({ type: type }, '*');
+                }
+            }
+
+            // Dashboard báo đóng popup -> đăng xuất
+            window.addEventListener('message', function (e) {
+                if (e.data && e.data.type === 'logout') {
+                    fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
+                    LOGGED_IN = false;
+                }
+            });
+
+            function cleanupModal() {
+                document.querySelectorAll(".modal-backdrop").forEach(el => el.remove());
+                if (!document.querySelector(".modal.show")) {
+                    document.body.classList.remove("modal-open");
+                    document.body.style = "";
+                }
+            }
+
+            function requireLogin(cb) {
+                if (LOGGED_IN) { cb(); return; }
+                pendingAfterLogin = cb;
+                document.getElementById("loginUser").value = "";
+                document.getElementById("loginPass").value = "";
+                document.getElementById("loginError").textContent = "";
+                bootstrap.Modal.getOrCreateInstance(document.getElementById("loginModal")).show();
+                setTimeout(function () { document.getElementById("loginUser").focus(); }, 300);
+            }
+
+            async function submitLogin() {
+                const username = document.getElementById("loginUser").value.trim();
+                const password = document.getElementById("loginPass").value;
+                const errEl = document.getElementById("loginError");
+                const btn = document.getElementById("btnLoginSubmit");
+
+                if (!username || !password) {
+                    errEl.textContent = "Please fill username | password";
+                    return;
+                }
+
+                btn.disabled = true;
+                errEl.textContent = "";
+                try {
+                    const response = await fetch("/api/login", {
+                        method: "POST",
+                        credentials: "same-origin",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ username: username, password: password })
+                    });
+                    const result = await response.json();
+
+                    if (response.ok && result.success) {
+                        LOGGED_IN = true;
+                        const modalEl = document.getElementById("loginModal");
+                        // Đợi hộp đăng nhập đóng hẳn rồi mới mở form sửa (tránh chồng 2 modal)
+                        modalEl.addEventListener("hidden.bs.modal", function once() {
+                            modalEl.removeEventListener("hidden.bs.modal", once);
+                            cleanupModal();
+                            const cb = pendingAfterLogin;
+                            pendingAfterLogin = null;
+                            if (cb) cb();
+                        });
+                        bootstrap.Modal.getInstance(modalEl).hide();
+                    } else {
+                        errEl.textContent = result.message || "Login failed!";
+                        document.getElementById("loginPass").value = "";
+                        document.getElementById("loginPass").focus();
+                    }
+                } catch (err) {
+                    errEl.textContent = "Connect Server Error!";
+                } finally {
+                    btn.disabled = false;
+                }
+            }
+
+            document.addEventListener("DOMContentLoaded", function () {
+                document.getElementById("btnLoginSubmit").addEventListener("click", submitLogin);
+                document.getElementById("loginPass").addEventListener("keydown", function (e) {
+                    if (e.key === "Enter") submitLogin();
+                });
+                document.getElementById("loginModal").addEventListener("hidden.bs.modal", function () {
+                    pendingAfterLogin = pendingAfterLogin && LOGGED_IN ? pendingAfterLogin : null;
+                });
+            });
+        </script>
+
+        <script>
+
+            document.addEventListener("DOMContentLoaded", function () {
+                function showMessage(message, type) {
+
+                    const msgBox =
+                        document.getElementById("messageBox");
+
+                    msgBox.innerHTML = `
+        <div class="alert alert-${type} alert-dismissible fade show"
+             role="alert">
+
+            ${message}
+
+            <button
+                type="button"
+                class="btn-close"
+                data-bs-dismiss="alert">
+            </button>
+
+        </div>
+    `;
+
+                    setTimeout(() => {
+
+                        msgBox.innerHTML = "";
+
+                    }, 30000);
+
+                }
+                // EDIT
+
+                let modalMode = "edit";
+
+                function openEditModal(tr) {
+                    modalMode = "edit";
+                    window.oldExceptionType = "";
+                    document.querySelector(
+                        "#editModal .modal-title"
+                    ).innerText = "Edit Record";
+
+                    document.getElementById(
+                        "btnModalSave"
+                    ).innerText = "Update";
+                    const modalEl = document.getElementById("editModal");
+                    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+                    modal.show();
+
+                    const cells = $(tr).find("td");
+
+                    document
+                        .querySelectorAll("#editModal .modal-field")
+                        .forEach(field => {
+
+                            const idx = parseInt(field.dataset.column) + 1;
+
+                            if (cells[idx]) {
+
+                                let value = cells[idx].innerText.trim();
+
+                                if (
+                                    value === "None" ||
+                                    value === "NULL" ||
+                                    value === "null" ||
+                                    value === "NaT"
+                                ) {
+                                    value = "";
+                                }
+
+                                field.value = value;
+
+                                if (field.tagName === "SELECT") {
+                                    $(field).val(value).trigger("change");
+                                }
+                            }
+                        });
+                }
+
+                // Bấm nút sửa -> phải đăng nhập trước
+                $(document).on(
+                    "click",
+                    ".btnEditRow",
+                    function () {
+                        const tr = $(this).closest("tr")[0];
+                        requireLogin(function () { openEditModal(tr); });
+                    }
+                );
+                document.getElementById("editModal")
+                    .addEventListener(
+                        "hidden.bs.modal",
+                        function () {
+
+                            document
+                                .querySelectorAll(".modal-backdrop")
+                                .forEach(el => el.remove());
+
+                            document.body.classList.remove("modal-open");
+
+                            document.body.style = "";
+                        }
+                    );
+                document.getElementById("btnModalSave")
+                    ?.addEventListener("click", async function () {
+
+                        const data = {};
+
+                        document
+                            .querySelectorAll("#editModal .modal-field")
+                            .forEach(input => {
+
+                                data[input.dataset.name] = input.value;
+
+                            });
+
+                        if (!data.nvr_ip || !data.nvr_cameraid) {
+
+                            alert("Invalid Record");
+                            return;
+
+                        }
+                        if (!data.process_reason || data.process_reason.trim() === "") {
+
+                            alert("Process Reason is required.");
+                            return;
+
+                        }
+                        if (!data.process_remark || data.process_remark.trim() === "") {
+
+                            alert("Process Remark is required.");
+                            return;
+
+                        }
+
+                        const url = "/edit_camera_offline";
+
+                        const response = await fetch(
+                            url,
+                            {
+                                method: "POST",
+                                credentials: "same-origin",
+                                headers: {
+                                    "Content-Type": "application/json"
+                                },
+                                body: JSON.stringify(data)
+                            }
+                        );
+
+                        const result = await response.json();
+
+                        if (response.status === 401) {
+                            // Phiên hết hạn -> đăng nhập lại rồi mở lại form
+                            LOGGED_IN = false;
+                            alert("Session expired, please log in again.");
+                            const editEl = document.getElementById("editModal");
+                            bootstrap.Modal.getInstance(editEl).hide();
+                            return;
+                        }
+
+                        if (result.success) {
+
+                            alert("Update Success");
+
+                            notifyParent("process-updated");
+
+                            bootstrap.Modal
+                                .getInstance(
+                                    document.getElementById("editModal")
+                                )
+                                .hide();
+
+                            location.reload();
+
+                        } else {
+
+                            alert(result.message);
+
+                        }
+
+                    });
+
+            });
+
+        </script>
+        <script>
+
+            $(document).ready(function () {
+
+                document
+                    .querySelectorAll('[data-bs-toggle="tooltip"]')
+                    .forEach(el => {
+                        bootstrap.Tooltip.getOrCreateInstance(el);
+                    });
+
+                $('#dataTable').on('draw.dt', function () {
+
+                    document
+                        .querySelectorAll('[data-bs-toggle="tooltip"]')
+                        .forEach(el => {
+
+                            bootstrap.Tooltip.getOrCreateInstance(el);
+
+                        });
+
+                });
+
+            });
+
+        </script>
+
+        <!-- Login Modal (đăng nhập LDAP, dùng chung với dashboard) -->
+        <div class="modal fade" id="loginModal" tabindex="-1">
+            <div class="modal-dialog modal-dialog-centered" style="max-width:360px;">
+                <div class="modal-content">
+                    <div class="modal-header bg-primary text-white">
+                        <h5 class="modal-title">🔒 Login</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label" for="loginUser">Username</label>
+                            <input type="text" id="loginUser" class="form-control" autocomplete="username">
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label" for="loginPass">Password</label>
+                            <input type="password" id="loginPass" class="form-control" autocomplete="current-password">
+                        </div>
+                        <div id="loginError" class="login-error"></div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="button" id="btnLoginSubmit" class="btn btn-primary">Login</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal fade" id="editModal" tabindex="-1">
+
+            <div class="modal-dialog modal-lg modal-dialog-scrollable">
+
+                <div class="modal-content">
+
+                    <div class="modal-header bg-primary text-white">
+
+                        <h5 class="modal-title">
+                            Edit Record
+                        </h5>
+
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal">
+                        </button>
+
+                    </div>
+                    <div class="modal-body">
+                        <div class="row">
+
+                            {% for col in db_columns %}
+
+                            <div class="col-md-4 mb-3">
+
+                                <label class="form-label">
+                                    {{ col }}
+                                </label>
+
+                                {% if col == 'process_status' %}
+
+                                <select class="form-select modal-field" data-column="{{ loop.index0 }}"
+                                    data-name="{{ col }}">
+                                    <option value="Not Start">Not Start</option>
+                                    <option value="Ongoing">Ongoing</option>
+                                    <option value="Close">Close</option>
+                                </select>
+                                {% elif col == 'process_reason' %}
+
+                                <select class="form-select modal-field" data-column="{{ loop.index0 }}"
+                                    data-name="{{ col }}">
+                                    <option value=""></option>
+                                    <option value="计划内移转，状态正常">计划内移转，状态正常</option>
+                                    <option value="被人为私自遮挡或移位">被人为私自遮挡或移位</option>
+                                    <option value="货物/设备遮挡">货物/设备遮挡</option>
+                                    <option value="人为故意破坏">人为故意破坏</option>
+                                    <option value="其它(请在Remark备注)">其它(请在Remark备注)</option>
+                                </select>
+                                {% elif col == 'process_remark' %}
+
+                                <input type="text" class="form-control modal-field" data-column="{{ loop.index0 }}"
+                                    data-name="process_remark">
+                                {% else %}
+
+                                <input type="text" class="form-control modal-field readonly-field"
+                                    data-column="{{ loop.index0 }}" data-name="{{ col }}" readonly>
+
+                                {% endif %}
+
+                            </div>
+
+                            {% endfor %}
+
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+
+                            Cancel
+
+                        </button>
+
+                        <button type="button" id="btnModalSave" class="btn btn-primary">
+
+                            Update
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+        <script>
+            let table;
+            $(function () {
+
+                table = $('#dataTable').DataTable({
+                    ordering: true,
+                    searching: false,
+                    paging: false,
+                    info: false,
+                    lengthChange: false
+                });
+
+            });
+        </script>
+
+</body>
+
+</html>
