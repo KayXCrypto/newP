@@ -343,6 +343,36 @@
                             document.body.style = "";
                         }
                     );
+                // Reason "Other (please explain in Remark)" -> Process Remark is required
+                const REASON_OTHER = "\u5176\u5b83(\u8bf7\u5728Remark\u5907\u6ce8)";
+
+                async function postEdit(payload) {
+                    const response = await fetch(URL_EDIT, {
+                        method: "POST",
+                        credentials: "same-origin",
+                        headers: {
+                            "Content-Type": "application/json",
+                            "X-Auth-Token": AUTH_TOKEN
+                        },
+                        body: JSON.stringify(payload)
+                    });
+                    let result = {};
+                    try { result = await response.json(); } catch (e) { /* response is not JSON */ }
+                    return { status: response.status, result: result };
+                }
+
+                function finishUpdate(res) {
+                    if (res.result && res.result.success) {
+                        alert("Update Success");
+                        notifyParent("process-updated");
+                        const inst = bootstrap.Modal.getInstance(document.getElementById("editModal"));
+                        if (inst) inst.hide();
+                        location.reload();
+                    } else {
+                        alert((res.result && res.result.message) || ("Update failed (HTTP " + res.status + ")"));
+                    }
+                }
+
                 document.getElementById("btnModalSave")
                     ?.addEventListener("click", async function () {
 
@@ -369,91 +399,32 @@
 
                         }
                         if (
-                            data.process_reason === "其它(请在Remark备注)"
+                            data.process_reason === REASON_OTHER
                             &&
-                            (
-                                !data.process_remark ||
-                                data.process_remark.trim() === ""
-                            )
+                            (!data.process_remark || data.process_remark.trim() === "")
                         ) {
 
                             alert("Process Remark is required.");
-
                             return;
 
                         }
 
-                        const response = await fetch(
-                            URL_EDIT,
-                            {
-                                method: "POST",
-                                credentials: "same-origin",
-                                headers: {
-                                    "Content-Type": "application/json",
-                                    "X-Auth-Token": AUTH_TOKEN
-                                },
-                                body: JSON.stringify(data)
-                            }
-                        );
+                        const res = await postEdit(data);
 
-                        const result = await response.json();
-
-                        if (response.status === 401) {
-
-    const currentData = {...data};
-
-    bootstrap.Modal.getInstance(
-        document.getElementById("editModal")
-    ).hide();
-
-    clearAuth();
-
-    requireLogin(async function () {
-
-        const retryResponse = await fetch(URL_EDIT, {
-            method: "POST",
-            credentials: "same-origin",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify(currentData)
-        });
-
-        const retryResult = await retryResponse.json();
-
-        if (retryResult.success) {
-            alert("Update Success");
-
-            notifyParent("process-updated");
-
-            location.reload();
-        } else {
-            alert(retryResult.message);
-        }
-    });
-
-    return;
-}
-
-                        if (result.success) {
-
-                            alert("Update Success");
-
-                            notifyParent("process-updated");
-
-                            bootstrap.Modal
-                                .getInstance(
-                                    document.getElementById("editModal")
-                                )
-                                .hide();
-
-                            location.reload();
-
-                        } else {
-
-                            alert(result.message);
-
+                        if (res.status === 401) {
+                            // Login expired (or server did not accept the token): log in again, then retry once
+                            const payload = Object.assign({}, data);
+                            const inst = bootstrap.Modal.getInstance(document.getElementById("editModal"));
+                            if (inst) inst.hide();
+                            clearAuth();
+                            requireLogin(async function () {
+                                payload.process_user = CURRENT_USER;
+                                finishUpdate(await postEdit(payload));
+                            });
+                            return;
                         }
+
+                        finishUpdate(res);
 
                     });
 
