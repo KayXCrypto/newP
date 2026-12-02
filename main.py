@@ -5,36 +5,57 @@ from datetime import datetime
 import pandas as pd
 import requests
 from flask import Flask, render_template, request, jsonify, session
+from itsdangerous import URLSafeTimedSerializer, BadSignature
 from sqlalchemy import text
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from database import engine
 
 app = Flask(__name__)
-# Chạy sau nginx tại /camera_offline/: tin các header X-Forwarded-* (For, Proto, Host, Prefix)
-# để url_for() sinh đúng /camera_offline/static/... và /camera_offline/api/...
+# Chay sau nginx tai /camera_offline/: tin cac header X-Forwarded-* (For, Proto, Host, Prefix)
+# de url_for() sinh dung /camera_offline/static/... va /camera_offline/api/...
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", "WVN_PORTAL_2026")
 
-# Trang được nhúng trong iframe của dashboard:
-#  - Cùng domain (khuyên dùng, reverse proxy): để mặc định (Lax)
-#  - Khác domain / site: SESSION_SAMESITE=None và SESSION_SECURE=1 (bắt buộc https)
+# Trang duoc nhung trong iframe cua dashboard:
+#  - Cung domain (khuyen dung, reverse proxy): de mac dinh (Lax)
+#  - Khac domain / site: SESSION_SAMESITE=None va SESSION_SECURE=1 (bat buoc https)
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE=os.environ.get("SESSION_SAMESITE", "Lax"),
     SESSION_COOKIE_SECURE=os.environ.get("SESSION_SECURE", "0") == "1",
 )
 
-# Đăng nhập dùng chung LDAP với server Node (server.js -> POST /api/login)
+# Dang nhap dung chung LDAP voi server Node (server.js -> POST /api/login)
 NODE_LOGIN_URL = os.environ.get("NODE_LOGIN_URL", "http://localhost:3000/api/login")
 SESSION_TTL_SEC = 30 * 60
 
 TABLE = "itsec_camera_offline_record"
 STATUSES = ["Not Start", "Ongoing", "Close"]
+# Reason "Other (please explain in Remark)": Process Remark is required only for this reason
+REASON_OTHER = "\u5176\u5b83(\u8bf7\u5728Remark\u5907\u6ce8)"
+
+
+# Token ky so (khong phu thuoc cookie): tra ve khi dang nhap, trinh duyet gui lai qua header X-Auth-Token.
+# Dung duoc ca khi cookie session bi chan / bi trung ten / bi mat khi nhung trong iframe.
+auth_serializer = URLSafeTimedSerializer(app.secret_key, salt="camera-offline-auth")
+
+
+def user_from_request():
+    """Nguoi dung hop le: uu tien token trong header, neu khong co thi dung cookie session."""
+    token = request.headers.get("X-Auth-Token", "").strip()
+    if token:
+        try:
+            data = auth_serializer.loads(token, max_age=SESSION_TTL_SEC)
+            if data.get("user"):
+                return data["user"]
+        except BadSignature:
+            pass
+    return current_user()
 
 
 def current_user():
-    """Trả về username nếu phiên đăng nhập còn hạn (30 phút, gia hạn khi còn dùng)."""
+    """Tra ve username neu phien dang nhap con han (30 phut, gia han khi con dung)."""
     user = session.get("user")
     login_at = session.get("login_at", 0)
     if not user or time.time() - login_at > SESSION_TTL_SEC:
@@ -61,7 +82,7 @@ def status_counts():
 
 @app.route('/')
 def camera_offline():
-    # status: 'Not Start' | 'Ongoing' | 'Close' | 'all' (3 trạng thái) | không truyền (hiện toàn bộ như trước)
+    # status: 'Not Start' | 'Ongoing' | 'Close' | 'all' (3 trang thai) | khong truyen (hien toan bo nhu truoc)
     status = request.args.get('status', '').strip()
     embed = request.args.get('embed') == '1'
 
@@ -94,14 +115,13 @@ def camera_offline():
             insertdate
     FROM {TABLE}
     {where}
-    order by
-	case
-		process_status
-        when 'Not Start' then 3
-		when 'Ongoing' then 2
-		when 'Close' then 1
-		else 0
-	end desc
+    ORDER BY
+        CASE process_status
+            WHEN 'Not Start' THEN 3
+            WHEN 'Ongoing' THEN 2
+            WHEN 'Close' THEN 1
+            ELSE 0
+        END DESC
     """
 
     with engine.connect() as conn:
@@ -129,12 +149,13 @@ def camera_offline():
         statuses=STATUSES,
         counts=counts,
         counts_total=sum(counts.values()),
+        user=current_user(),
         logged_in=bool(current_user()),
     )
 
 
 # ---------------------------------------------------------------------------
-# Đăng nhập: chuyển tiếp sang server Node (LDAP) -> giống đăng nhập ở dashboard
+# Dang nhap: chuyen tiep sang server Node (LDAP) -> giong dang nhap o dashboard
 # ---------------------------------------------------------------------------
 @app.route('/api/login', methods=['POST'])
 def api_login():
@@ -156,10 +177,13 @@ def api_login():
         return jsonify({"success": False, "message": f"Cannot reach login service: {e}"}), 502
 
     if r.ok and body.get("success"):
+        # Ma nhan vien: uu tien empid do server Node tra ve (dung theo DB), khong co thi dung username da nhap
+        empid = str(((body.get("user") or {}).get("empid")) or username).strip()
         session.clear()
-        session["user"] = username
+        session["user"] = empid
         session["login_at"] = time.time()
-        return jsonify({"success": True})
+        token = auth_serializer.dumps({"user": empid})
+        return jsonify({"success": True, "username": empid, "token": token})
 
     code = r.status_code if r.status_code in (400, 401, 403) else 401
     return jsonify({"success": False, "message": body.get("message", "Login failed")}), code
@@ -172,32 +196,30 @@ def api_logout():
 
 
 # ---------------------------------------------------------------------------
-# Sửa bản ghi: bắt buộc đã đăng nhập, ghi tên người xử lý vào process_user
+# Sua ban ghi: bat buoc da dang nhap, ghi ten nguoi xu ly vao process_user
 # ---------------------------------------------------------------------------
 @app.route('/edit_camera_offline', methods=['POST'])
 def edit_camera_offline():
-    user = current_user()
+    user = user_from_request()
     if not user:
+        app.logger.warning(
+            "edit_camera_offline 401: has_token=%s has_cookie_session=%s",
+            bool(request.headers.get("X-Auth-Token")), "session" in request.cookies)
         return jsonify({"success": False, "message": "Login required", "code": "LOGIN_REQUIRED"}), 401
 
-    if not data.get("process_reason") or not str(data.get("process_reason")).strip():
-        return jsonify({
-            "success": False,
-            "message": "Process Reason is required."
-        })
-    if (
-        data.get("process_reason") == "其它(请在Remark备注)"
-        and
-        (
-            not data.get("process_remark")
-            or not str(data.get("process_remark")).strip()
-        )
-    ):
+    data = request.get_json(silent=True) or {}
 
-        return jsonify({
-            "success": False,
-            "message": "Process Remark is required."
-        })
+    if data.get("process_status") not in STATUSES:
+        return jsonify({"success": False, "message": "Invalid Process Status."})
+
+    reason = str(data.get("process_reason") or "").strip()
+    remark = str(data.get("process_remark") or "").strip()
+
+    if not reason:
+        return jsonify({"success": False, "message": "Process Reason is required."})
+    if reason == REASON_OTHER and not remark:
+        return jsonify({"success": False, "message": "Process Remark is required."})
+
     with engine.begin() as conn:
         result = conn.execute(text(f"""
             UPDATE {TABLE}
@@ -208,21 +230,21 @@ def edit_camera_offline():
                 process_reason = :process_reason,
                 process_remark = :process_remark
             WHERE
-                            nvr_ip = :nvr_ip
-                            AND nvr_cameraid = :nvr_cameraid
-                            AND name = :name
-                            AND ipaddress = :ipaddress
-                    """), 
-                    {
-                        "process_status": data.get("process_status"),
-                        "process_date": datetime.now(),
-                        "process_reason": data.get("process_reason"),
-                        "process_remark": data.get("process_remark"),
-                        "nvr_ip": data.get("nvr_ip"),
-                        "nvr_cameraid": data.get("nvr_cameraid"),
-                        "name": data.get("name"),
-                        "ipaddress": data.get("ipaddress")
-                    })
+                nvr_ip = :nvr_ip
+                AND nvr_cameraid = :nvr_cameraid
+                AND name = :name
+                AND ipaddress = :ipaddress
+        """), {
+            "process_status": data.get("process_status"),
+            "process_date": datetime.now(),
+            "process_user": user,   # employee id of the logged-in user (from the signed token / session, not from the client)
+            "process_reason": reason,
+            "process_remark": remark or None,
+            "nvr_ip": data.get("nvr_ip"),
+            "nvr_cameraid": data.get("nvr_cameraid"),
+            "name": data.get("name"),
+            "ipaddress": data.get("ipaddress"),
+        })
 
     if result.rowcount == 0:
         return jsonify({"success": False, "message": "Record not found."})
@@ -231,5 +253,5 @@ def edit_camera_offline():
 
 
 if __name__ == "__main__":
-    # Chỉ để chạy thử: production dùng gunicorn (xem hướng dẫn). Cổng 5000 đã bị app monitorcamera dùng.
+    # Chi de chay thu: production dung gunicorn (xem huong dan). Cong 5000 da bi app monitorcamera dung.
     app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5002)), debug=True)
