@@ -143,19 +143,18 @@
       '<path d="M5.5,15.5 Q10,19.5 14.5,15.5" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/>' +
       '<polygon points="15.8,14.2 14.6,17.6 12.4,15.4" fill="#fff" stroke="rgba(0,0,0,.45)" stroke-width="1" stroke-linejoin="round"/>' +
       '</svg>',
-        picerr:
+            picerr:
       '<svg class="lay-lg-fx" viewBox="0 0 24 24">' +
       '<g transform="translate(12 12) scale(0.78) translate(-12 -12)">' +
 
-      /* thân camera trắng (cùng hình với CAM_SVG, tâm đúng 12,12) */
+      /* thân camera trắng */
       '<path d="M17 10.5V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3.5l5 4v-11l-5 4z" fill="#fff"/>' +
 
       /* ảnh bên trong camera: nền xám */
       '<rect x="4" y="7" width="11" height="10" rx="1" fill="#8a94a6"/>' +
 
-      /* mặt trời + núi (chi tiết ảnh) */
-      '<circle cx="7.3" cy="10" r="1.1" fill="#e5e7eb"/>' +
-      '<path d="M4.6 16 L8.4 12.4 L10.8 14.6 L12.6 13 L14.4 16 Z" fill="#e5e7eb"/>' +
+      /* tia sét ở giữa khung ảnh (tâm 9.5,12) */
+      '<path d="M10.6 7.8 L7.4 12.6 L9.3 12.6 L8.4 16.2 L11.8 11.2 L9.8 11.2 Z" fill="#ffd400" stroke="#7a5a00" stroke-width="0.4" stroke-linejoin="round"/>' +
 
       '</g>' +
       '</svg>'
