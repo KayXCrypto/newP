@@ -8,18 +8,24 @@
   var API = '/api/layout', REFRESH_MS = 15000, SVGNS = 'http://www.w3.org/2000/svg';
 
   var L10N = {
-    zh: { title: '摄像头布局图', plan: '楼层', find: '搜索摄像头：名称、IP、序号、NVR', names: '名称', online: '在线', offline: '离线', warning: '未知', missing: '无数据', planned: '规划中',
-          noPlans: '尚未上传任何布局图', loadFail: '加载失败', noRes: '没有结果', ip: 'IP', ch: '通道', sw: '交换机', room: '机房', model: '型号', serial: '序列号', status: '状态', health: '画面',
-          ok: '正常', pins: '个点位', fit: '适应窗口',
-          h: { offline: '离线', black: '黑屏', covered: '遮挡', frozen: '画面冻结', noir: '夜视异常', blurred: '模糊', moved: '位置移动', bright: '过亮', colour: '偏色', contrast: '对比度', noisy: '噪点', bwday: '白天黑白', suspect: '可疑' } },
-    vi: { title: 'Layout camera', plan: 'Mặt bằng', find: 'Tìm camera: tên, IP, serial, NVR', names: 'Tên', online: 'Online', offline: 'Offline', warning: 'Chưa rõ', missing: 'Không có dữ liệu', planned: 'Dự kiến',
-          noPlans: 'Chưa có mặt bằng nào', loadFail: 'Tải thất bại', noRes: 'Không có kết quả', ip: 'IP', ch: 'Kênh', sw: 'Switch', room: 'Phòng', model: 'Model', serial: 'Serial', status: 'Trạng thái', health: 'Hình ảnh',
-          ok: 'Bình thường', pins: 'camera', fit: 'Vừa khung',
-          h: { offline: 'Mất kết nối', black: 'Màn hình đen', covered: 'Bị che', frozen: 'Đứng hình', noir: 'Lỗi hồng ngoại', blurred: 'Mờ', moved: 'Bị xoay lệch', bright: 'Quá sáng', colour: 'Lệch màu', contrast: 'Tương phản', noisy: 'Nhiễu', bwday: 'Đen trắng ban ngày', suspect: 'Nghi ngờ' } },
-    en: { title: 'Camera layout', plan: 'Plan', find: 'Find a camera: name, IP, serial, NVR', names: 'Names', online: 'Online', offline: 'Offline', warning: 'Unknown', missing: 'No data', planned: 'Planned',
-          noPlans: 'No floor plan uploaded yet', loadFail: 'Load failed', noRes: 'No results', ip: 'IP', ch: 'Channels', sw: 'Switch', room: 'Room', model: 'Model', serial: 'Serial', status: 'Status', health: 'Picture',
-          ok: 'OK', pins: 'cameras', fit: 'Fit',
-          h: { offline: 'No connection', black: 'Black picture', covered: 'Covered', frozen: 'Frozen', noir: 'IR fault', blurred: 'Blurred', moved: 'Moved', bright: 'Too bright', colour: 'Colour cast', contrast: 'Contrast', noisy: 'Noisy', bwday: 'B/W by day', suspect: 'Suspect' } }
+    zh: {
+      title: '摄像头布局图', plan: '楼层', find: '搜索摄像头：名称、IP、序号、NVR', names: '名称', online: '在线', offline: '离线', warning: '未知', missing: '无数据', planned: '规划中',
+      noPlans: '尚未上传任何布局图', loadFail: '加载失败', noRes: '没有结果', ip: 'IP', ch: '通道', sw: '交换机', room: '机房', model: '型号', serial: '序列号', status: '状态', health: '画面',
+      ok: '正常', pins: '个点位', fit: '适应窗口',
+      h: { offline: '离线', black: '黑屏', covered: '遮挡', frozen: '画面冻结', noir: '夜视异常', blurred: '模糊', moved: '位置移动', bright: '过亮', colour: '偏色', contrast: '对比度', noisy: '噪点', bwday: '白天黑白', suspect: '可疑', picture_error: '画面异常' }
+    },
+    vi: {
+      title: 'Layout camera', plan: 'Mặt bằng', find: 'Tìm camera: tên, IP, serial, NVR', names: 'Tên', online: 'Online', offline: 'Offline', warning: 'Chưa rõ', missing: 'Không có dữ liệu', planned: 'Dự kiến',
+      noPlans: 'Chưa có mặt bằng nào', loadFail: 'Tải thất bại', noRes: 'Không có kết quả', ip: 'IP', ch: 'Kênh', sw: 'Switch', room: 'Phòng', model: 'Model', serial: 'Serial', status: 'Trạng thái', health: 'Hình ảnh',
+      ok: 'Bình thường', pins: 'camera', fit: 'Vừa khung',
+      h: { offline: 'Mất kết nối', black: 'Màn hình đen', covered: 'Bị che', frozen: 'Đứng hình', noir: 'Lỗi hồng ngoại', blurred: 'Mờ', moved: 'Bị xoay lệch', bright: 'Quá sáng', colour: 'Lệch màu', contrast: 'Tương phản', noisy: 'Nhiễu', bwday: 'Đen trắng ban ngày', suspect: 'Nghi ngờ', picture_error: 'Lỗi hình ảnh' }
+    },
+    en: {
+      title: 'Camera layout', plan: 'Plan', find: 'Find a camera: name, IP, serial, NVR', names: 'Names', online: 'Online', offline: 'Offline', warning: 'Unknown', missing: 'No data', planned: 'Planned',
+      noPlans: 'No floor plan uploaded yet', loadFail: 'Load failed', noRes: 'No results', ip: 'IP', ch: 'Channels', sw: 'Switch', room: 'Room', model: 'Model', serial: 'Serial', status: 'Status', health: 'Picture',
+      ok: 'OK', pins: 'cameras', fit: 'Fit',
+      h: { offline: 'No connection', black: 'Black picture', covered: 'Covered', frozen: 'Frozen', noir: 'IR fault', blurred: 'Blurred', moved: 'Moved', bright: 'Too bright', colour: 'Colour cast', contrast: 'Contrast', noisy: 'Noisy', bwday: 'B/W by day', suspect: 'Suspect', picture_error: 'Picture Error' }
+    }
   };
   var EXTRA = {
     zh: { pdf: '导出 PDF', pdfBusy: '正在生成 PDF（大图需要几秒）…', pdfFail: '无法生成 PDF：', next: '{0} 台摄像头异常', copyIp: '复制 IP', copied: '已复制' },
@@ -28,9 +34,9 @@
   };
   Object.keys(EXTRA).forEach(function (k) { for (var f in EXTRA[k]) L10N[k][f] = EXTRA[k][f]; });
   var EXTRA2 = {
-    zh: { lg_normal: '正常',        lg_offline: '离线',        lg_covered: '遮挡',    lg_customs: '海关',     lg_rotated: '角度偏移',   lg_black: '黑屏',          lg_white: '白屏',           updated: '资料更新时间' },
-    vi: { lg_normal: 'Bình thường', lg_offline: 'Ngoại tuyến', lg_covered: 'Bị che',  lg_customs: 'Hải quan', lg_rotated: 'Bị xoay lệch', lg_black: 'Màn hình đen', lg_white: 'Màn hình trắng', updated: 'Thời gian cập nhật' },
-    en: { lg_normal: 'Normal',      lg_offline: 'Offline',     lg_covered: 'Covered', lg_customs: 'Customs',  lg_rotated: 'Moved',    lg_black: 'Black screen', lg_white: 'White screen', updated: 'Updated' }
+    zh: { lg_normal: '正常', lg_offline: '离线', lg_covered: '遮挡', lg_customs: '海关', lg_rotated: '角度偏移', lg_black: '黑屏', lg_white: '白屏', updated: '资料更新时间' },
+    vi: { lg_normal: 'Bình thường', lg_offline: 'Ngoại tuyến', lg_covered: 'Bị che', lg_customs: 'Hải quan', lg_rotated: 'Bị xoay lệch', lg_black: 'Màn hình đen', lg_white: 'Màn hình trắng', updated: 'Thời gian cập nhật' },
+    en: { lg_normal: 'Normal', lg_offline: 'Offline', lg_covered: 'Covered', lg_customs: 'Customs', lg_rotated: 'Moved', lg_black: 'Black screen', lg_white: 'White screen', updated: 'Updated' }
   };
   Object.keys(EXTRA2).forEach(function (k) { for (var f in EXTRA2[k]) L10N[k][f] = EXTRA2[k][f]; });
 
@@ -38,8 +44,8 @@
     vi: { subject: 'Mặt bằng camera', listTitle: 'Danh sách camera', page: 'Trang', colCode: 'Mã', colName: 'Camera', colStatus: 'Trạng thái', colIp: 'IP', colChannel: 'NVR / kênh', colModel: 'Model', colSerial: 'Serial', colSwitch: 'Switch / port', colRoom: 'Phòng', colAim: 'Hướng / góc', sub: 'Xuất lúc {0} · {1} camera' },
     en: { subject: 'Camera floor plan', listTitle: 'Camera list', page: 'Page', colCode: 'Code', colName: 'Camera', colStatus: 'Status', colIp: 'IP', colChannel: 'NVR / channel', colModel: 'Model', colSerial: 'Serial', colSwitch: 'Switch / port', colRoom: 'Machine room', colAim: 'Direction / angle', sub: 'Exported {0} · {1} cameras' }
   };
-  var HEALTH_BAD = { offline: 1, black: 1, covered: 1, frozen: 1, noir: 1 },
-      HEALTH_WARN = { blurred: 1, moved: 1, bright: 1, colour: 1, contrast: 1, noisy: 1, bwday: 1, suspect: 1 };
+  var HEALTH_BAD = { offline: 1, black: 1, covered: 1, frozen: 1, noir: 1, picture_error: 1 },
+    HEALTH_WARN = { blurred: 1, moved: 1, bright: 1, colour: 1, contrast: 1, noisy: 1, bwday: 1, suspect: 1 };
   var STATUSES = ['online', 'offline', 'warning', 'missing', 'planned'];
 
   function isCustoms(m) {
@@ -55,15 +61,17 @@
   var WHITE_HEALTH = { white: 1, bright: 1 };
 
   // Các nhóm được tính là "camera lỗi" (số ⚠ và nút nhảy tới camera lỗi)
-  var BAD_CATS = { offline: 1, covered: 1, black: 1, white: 1, rotated: 1 };
+  var BAD_CATS = { offline: 1, covered: 1, black: 1, white: 1, rotated: 1, picture_error: 1 };
 
   function category(m) {
     if (m.planned) return 'planned';
     if (m.status === 'offline') return 'offline';
-    if (m.health === 'covered') return 'covered';
+    if (m.health === 'covered' || m.health === 'suspect')
+      return 'covered';
     if (BLACK_HEALTH[m.health]) return 'black';
     if (WHITE_HEALTH[m.health]) return 'white';
     if (ROTATED_HEALTH[m.health]) return 'rotated';
+    if (m.health === 'picture_error') return 'picture_error';
     if (isCustoms(m)) return 'customs';
     if (m.status === 'online') return 'normal';
     return 'other';
@@ -71,22 +79,48 @@
 
   var CAM_SVG = '<svg viewBox="0 0 24 24"><path d="M17 10.5V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3.5l5 4v-11l-5 4z"/></svg>';
 
+  var PICTURE_ERROR_SVG =
+    '<svg class="lay-picture-error" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 230">' +
+
+    '<circle cx="120" cy="103" r="83" fill="none" stroke="#ff3838" stroke-width="7"/>' +
+
+    '<rect x="54" y="68" width="116" height="78" rx="12" fill="#ffffff"/>' +
+
+    '<path d="M170 84 L197 70 Q203 67 203 76 V139 Q203 146 197 143 L170 130 Z" fill="#ffffff"/>' +
+
+    '<rect x="64" y="78" width="96" height="58" rx="5" fill="#343434"/>' +
+
+    '<circle cx="87" cy="96" r="9" fill="#dddddd"/>' +
+
+    '<path d="M64 130 L98 105 L119 125 L136 107 L160 133 V136 H64 Z" fill="#aaaaaa"/>' +
+
+    '<path d="M126 78 L109 103 L127 115 L107 146" fill="none" stroke="#ffffff" stroke-width="6" stroke-linejoin="round"/>' +
+
+    '<circle cx="169" cy="147" r="25" fill="#ff3030" stroke="#171717" stroke-width="4"/>' +
+
+    '<path d="M169 133 V151" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>' +
+
+    '<circle cx="169" cy="160" r="3" fill="#ffffff"/>' +
+
+    '</svg>';
+
+
   var LG_FX = {
     off: '<svg class="lay-lg-fx" viewBox="0 0 20 20">' +
-         '<line x1="16" y1="4" x2="4" y2="16" stroke="#7a0f08" stroke-width="3.4" stroke-linecap="round"/>' +
-         '<line x1="16" y1="4" x2="4" y2="16" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>' +
-         '</svg>',
+      '<line x1="16" y1="4" x2="4" y2="16" stroke="#7a0f08" stroke-width="3.4" stroke-linecap="round"/>' +
+      '<line x1="16" y1="4" x2="4" y2="16" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>' +
+      '</svg>',
     cov: '<svg class="lay-lg-fx" viewBox="0 0 20 20">' +
-       [0, 3, 6].map(function(offset) {
-         return '<line x1="' + (10 + offset) + '" y1="4" x2="' + (2 + offset) + '" y2="16" stroke="rgba(0,0,0,.45)" stroke-width="2.6" stroke-linecap="round"/>' +
-                '<line x1="' + (10 + offset) + '" y1="4" x2="' + (2 + offset) + '" y2="16" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/>';
-       }).join('') +
-       '</svg>',
+      [0, 3, 6].map(function (offset) {
+        return '<line x1="' + (10 + offset) + '" y1="4" x2="' + (2 + offset) + '" y2="16" stroke="rgba(0,0,0,.45)" stroke-width="2.6" stroke-linecap="round"/>' +
+          '<line x1="' + (10 + offset) + '" y1="4" x2="' + (2 + offset) + '" y2="16" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/>';
+      }).join('') +
+      '</svg>',
     rot: '<svg class="lay-lg-fx" viewBox="0 0 20 20">' +
-       '<path d="M5.5,15.5 Q10,19.5 14.5,15.5" fill="none" stroke="rgba(0,0,0,.45)" stroke-width="2.6" stroke-linecap="round"/>' +
-       '<path d="M5.5,15.5 Q10,19.5 14.5,15.5" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/>' +
-       '<polygon points="15.8,14.2 14.6,17.6 12.4,15.4" fill="#fff" stroke="rgba(0,0,0,.45)" stroke-width="1" stroke-linejoin="round"/>' +
-       '</svg>'
+      '<path d="M5.5,15.5 Q10,19.5 14.5,15.5" fill="none" stroke="rgba(0,0,0,.45)" stroke-width="2.6" stroke-linecap="round"/>' +
+      '<path d="M5.5,15.5 Q10,19.5 14.5,15.5" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/>' +
+      '<polygon points="15.8,14.2 14.6,17.6 12.4,15.4" fill="#fff" stroke="rgba(0,0,0,.45)" stroke-width="1" stroke-linejoin="round"/>' +
+      '</svg>'
   };
 
   var lang = 'zh', built = false, timer = null;
@@ -110,30 +144,30 @@
     var o = mk('div', 'lay-overlay'); o.id = 'lay-overlay';
     o.innerHTML =
       '<div class="lay-box">' +
-        '<div class="lay-head">' +
-          '<span class="lay-title" id="lay-title"></span>' +
-          '<div class="lay-dd" id="lay-plan">' +
-            '<button type="button" class="lay-dd-btn" id="lay-plan-btn"></button>' +
-            '<div class="lay-dd-list" id="lay-plan-list"></div>' +
-          '</div>' +
-          '<input id="lay-q" type="search" autocomplete="off">' +
-          '<button class="lay-btn" id="lay-names"></button>' +
-          '<button class="lay-btn" id="lay-pdf" disabled></button>' +
-          '<button class="lay-btn lay-warnbtn" id="lay-next" hidden></button>' +
-          '<div class="lay-legend" id="lay-legend"></div>' +
-          '<span class="lay-updated" id="lay-updated"></span>' +
-          '<button class="lay-close" id="lay-x" aria-label="Close">&times;</button>' +
-        '</div>' +
-        '<div class="lay-body">' +
-          '<div class="lay-viewport" id="lay-vp">' +
-            '<div class="lay-stage" id="lay-stage"><img id="lay-img" alt="">' +
-              '<svg class="lay-cones" id="lay-cones"></svg><div id="lay-pins"></div></div>' +
-          '</div>' +
-          '<div class="lay-note" id="lay-note"></div>' +
-          '<div class="lay-zoom"><button id="lay-zin">+</button><button id="lay-zout">&minus;</button><button id="lay-zfit" title="Fit">&#9974;</button></div>' +
-          '<div class="lay-find" id="lay-find"></div>' +
-          '<div class="lay-card" id="lay-card"></div>' +
-        '</div>' +
+      '<div class="lay-head">' +
+      '<span class="lay-title" id="lay-title"></span>' +
+      '<div class="lay-dd" id="lay-plan">' +
+      '<button type="button" class="lay-dd-btn" id="lay-plan-btn"></button>' +
+      '<div class="lay-dd-list" id="lay-plan-list"></div>' +
+      '</div>' +
+      '<input id="lay-q" type="search" autocomplete="off">' +
+      '<button class="lay-btn" id="lay-names"></button>' +
+      '<button class="lay-btn" id="lay-pdf" disabled></button>' +
+      '<button class="lay-btn lay-warnbtn" id="lay-next" hidden></button>' +
+      '<div class="lay-legend" id="lay-legend"></div>' +
+      '<span class="lay-updated" id="lay-updated"></span>' +
+      '<button class="lay-close" id="lay-x" aria-label="Close">&times;</button>' +
+      '</div>' +
+      '<div class="lay-body">' +
+      '<div class="lay-viewport" id="lay-vp">' +
+      '<div class="lay-stage" id="lay-stage"><img id="lay-img" alt="">' +
+      '<svg class="lay-cones" id="lay-cones"></svg><div id="lay-pins"></div></div>' +
+      '</div>' +
+      '<div class="lay-note" id="lay-note"></div>' +
+      '<div class="lay-zoom"><button id="lay-zin">+</button><button id="lay-zout">&minus;</button><button id="lay-zfit" title="Fit">&#9974;</button></div>' +
+      '<div class="lay-find" id="lay-find"></div>' +
+      '<div class="lay-card" id="lay-card"></div>' +
+      '</div>' +
       '</div>';
     document.body.appendChild(o);
     ['overlay', 'title', 'plan', 'q', 'names', 'legend', 'x', 'vp', 'stage', 'img', 'cones', 'pins', 'note', 'zin', 'zout', 'zfit', 'find', 'card', 'pdf', 'next', 'updated']
@@ -243,16 +277,20 @@
       var h = healthProblem(m);
       var p = mk('div', 'lay-pin ' + stClass(m) + (m.planned ? ' planned' : '') +
         (h ? (HEALTH_BAD[h] ? ' hl-bad' : ' hl-warn') : '') +
-        (yellow ? ' cust' : '') + (custBad ? ' cust-bad' : '') + (covered ? ' cov' : '') + (rotated ? ' rot' : '') + (m.cat === 'black' ? ' blk' : '') + (m.cat === 'white' ? ' wht' : '') + (m.id === selId ? ' sel' : ''));
+        (yellow ? ' cust' : '') + (custBad ? ' cust-bad' : '') + (BAD_CATS[m.cat] ? ' blink' : '') + (covered ? ' cov' : '') + (rotated ? ' rot' : '') + (m.cat === 'black' ? ' blk' : '') + (m.cat === 'white' ? ' wht' : '') + (m.id === selId ? ' sel' : ''));
       p.dataset.id = m.id;
       var fx = m.cat === 'offline' ? LG_FX.off : (m.cat === 'covered' ? LG_FX.cov : (rotated ? LG_FX.rot : ''));
-      p.innerHTML = CAM_SVG + fx.replace('lay-lg-fx', 'lay-pin-fx');
+      if (m.cat === 'picture_error') {
+        p.innerHTML = PICTURE_ERROR_SVG;
+      } else {
+        p.innerHTML = CAM_SVG + fx.replace('lay-lg-fx', 'lay-pin-fx');
+      }
       p.style.left = (m.x * W) + 'px'; p.style.top = (m.y * H) + 'px';
       p.appendChild(mk('span', 'lbl', m.name || m.ip || '?'));
       el.pins.appendChild(p); m._el = p;
       var c = document.createElementNS(SVGNS, 'path');
       c.setAttribute('d', conePath(m));
-      c.setAttribute('class', 'lay-cone ' + stClass(m) + (yellow ? ' cust' : '') + (m.cat === 'black' ? ' blk' : '') + (m.cat === 'white' ? ' wht' : '') +
+      c.setAttribute('class', 'lay-cone ' + stClass(m) + (yellow ? ' cust' : '') + (m.cat === 'black' ? ' blk' : '') + (m.cat === 'picture_error' ? ' picerr' : '') + (m.cat === 'white' ? ' wht' : '') +
         (m.id === selId ? ' sel' : '') + (m.planned ? ' planned' : ''));
       el.cones.appendChild(c);
     });
@@ -269,15 +307,27 @@
   function applyNames() { el.stage.classList.toggle('lay-labels', namesOn); el.names.classList.toggle('on', namesOn); }
 
   function renderLegend() {
-    var t = T(), n = { normal: 0, customs: 0, offline: 0, covered: 0, rotated: 0, black: 0, white: 0 }, hq = {};
+    var t = T(),
+      n = {
+        normal: 0,
+        customs: 0,
+        offline: 0,
+        covered: 0,
+        rotated: 0,
+        black: 0,
+        white: 0,
+        picture_error: 0
+      },
+      hq = {};
     markers.forEach(function (m) {
       if (n[m.cat] !== undefined) n[m.cat]++;
       if (m.customs && BAD_CATS[m.cat]) hq[m.cat] = true;   // có camera hải quan đang lỗi loại này
     });
     el.legend.innerHTML = '';
     [['normal', '', t.lg_normal], ['customs', 'cust', t.lg_customs],
-     ['offline', 'off', t.lg_offline], ['covered', 'cov', t.lg_covered],
-     ['rotated', 'rot', t.lg_rotated], ['black', 'blk', t.lg_black], ['white', 'wht', t.lg_white]].forEach(function (it) {
+    ['offline', 'off', t.lg_offline], ['covered', 'cov', t.lg_covered],
+    ['rotated', 'rot', t.lg_rotated], ['black', 'blk', t.lg_black], ['white', 'wht', t.lg_white], ['picture_error', 'picerr', t.picture_error]
+    ].forEach(function (it) {
       var chip = mk('span', 'lay-lg');
       var ico = mk('span', 'lay-lg-ico ' + it[1] + (hq[it[0]] ? ' hq' : ''));
       ico.innerHTML = CAM_SVG + (LG_FX[it[1]] || '');
@@ -313,8 +363,8 @@
     var head = mk('h4'); head.appendChild(mk('i', 'lay-dot st-' + m.status)); head.appendChild(document.createTextNode(' ' + (m.name || '—')));
     var tb = mk('table');
     [[t.status, t[m.status] || m.status], [t.health, hText, h ? (HEALTH_BAD[h] ? 'bad' : 'warn') : ''],
-     [t.ip, m.ip], [t.ch, m.channels], [t.sw, m.switch_name ? m.switch_name + (m.switch_port ? ' · ' + m.switch_port : '') : ''],
-     [t.room, m.room], [t.model, m.model], [t.serial, m.serial]].forEach(function (r) {
+    [t.ip, m.ip], [t.ch, m.channels], [t.sw, m.switch_name ? m.switch_name + (m.switch_port ? ' · ' + m.switch_port : '') : ''],
+    [t.room, m.room], [t.model, m.model], [t.serial, m.serial]].forEach(function (r) {
       if (r[0] === t.health && !r[1]) return;
       var tr = mk('tr'); tr.appendChild(mk('td', null, r[0]));
       tr.appendChild(mk('td', r[2] || '', r[1] || '—')); tb.appendChild(tr);
@@ -468,9 +518,11 @@
         imageUrl: API + '/' + p.id + '/image?v=' + p.version + '.' + p.image_rev,
         fontUrl: '/vendor/jspdf/DejaVuSans.ttf', fontBoldUrl: '/vendor/jspdf/DejaVuSans-Bold.ttf',
         markers: markers.map(function (m) {
-          return { x: m.x, y: m.y, direction: m.direction, fov: m.fov, view_range: m.view_range, status: m.status,
-                   planned: m.planned, name: m.name, ip: m.ip, channels: m.channels, model: m.model, serial: m.serial,
-                   switch_name: m.switch_name, switch_port: m.switch_port, room: m.room };
+          return {
+            x: m.x, y: m.y, direction: m.direction, fov: m.fov, view_range: m.view_range, status: m.status,
+            planned: m.planned, name: m.name, ip: m.ip, channels: m.channels, model: m.model, serial: m.serial,
+            switch_name: m.switch_name, switch_port: m.switch_port, room: m.room
+          };
         }),
         t: tr
       });
