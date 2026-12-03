@@ -13,19 +13,20 @@
 
 /* Chú thích 2 hàng x 2 cột
    hàng 1: Bình thường | Hải quan        hàng 2: Offline | Bị che */
-.lay-legend { display: grid; grid-template-rows: repeat(2, auto); grid-auto-flow: column; gap: 3px 18px; align-items: center; margin-left: auto; flex: 0 0 auto; }
+.lay-legend { display: grid; grid-template-rows: repeat(2, auto); grid-auto-flow: column; gap: 6px 22px; align-items: center; margin-left: auto; flex: 0 0 auto; }
 .lay-lg { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; white-space: nowrap; }
 .lay-lg-ico { position: relative; flex: 0 0 auto; width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: #1e9e57; }
 .lay-lg-ico svg { width: 12px; height: 12px; fill: #fff; display: block; }
 /* Lớp gạch chéo (offline) / 3 dấu ngã (bị che) phủ lên icon chú thích */
 .lay-lg-ico svg.lay-lg-fx { position: absolute; left: 0; top: 0; width: 20px; height: 20px; fill: none; pointer-events: none; }
+.lay-lg-ico { margin: 0 3px; }   /* chừa chỗ cho vòng ngoài */
 .lay-lg-ico.off  { background: #d93025; }
-.lay-lg-ico.cov  { background: #1e9e57; box-shadow: 0 0 0 2px #d93025; }
+.lay-lg-ico.cov  { background: #1e9e57; }
 .lay-lg-ico.cust { background: #f5c400; }
-.lay-lg-ico.blk  { background: #000; box-shadow: 0 0 0 2px #aab4c3; }                 /* màn hình đen: nền đen (viền sáng để nổi trên thanh tối) */
-.lay-lg-ico.wht  { background: #fff; }                                                /* màn hình trắng: nền trắng */
+.lay-lg-ico.blk  { background: #000; }
+.lay-lg-ico.wht  { background: #fff; }
 .lay-lg-ico.wht svg { fill: #1f2d3d; }
-.lay-lg-ico.rot  { background: #1e9e57; box-shadow: 0 0 0 2px #f5c400; }   /* bị xoay lệch: nền xanh, viền vàng */
+.lay-lg-ico.rot  { background: #1e9e57; } /* bị xoay lệch: nền xanh, viền vàng */
 .lay-lg-txt { line-height: 20px; }
 
 /* Thời gian cập nhật: nhỏ gọn */
@@ -116,4 +117,92 @@
 @media (max-width: 720px) {
   .lay-card { width: calc(100% - 24px); top: auto; bottom: 12px; }
   .lay-head input { max-width: 150px; }
+}
+
+.lay-lg-ico.off, .lay-lg-ico.cov, .lay-lg-ico.blk, .lay-lg-ico.rot, .lay-lg-ico.wht {
+  box-shadow: 0 0 0 1.5px #1f2d3d, 0 0 0 3.5px #d93025;   /* khe tối + vòng đỏ */
+}
+/* Camera hải quan có lỗi: nền theo loại lỗi, chỉ icon camera màu vàng */
+.lay-pin.cust-bad svg:not(.lay-pin-fx) { fill: #f5c400; }
+
+/* Nền trắng (màn hình trắng): icon vàng cần viền tối để nhìn rõ */
+.lay-pin.cust-bad.wht svg:not(.lay-pin-fx) {
+  fill: #f5c400;
+  stroke: #7a5a00;
+  stroke-width: 1.4;
+  paint-order: stroke;
+}
+/* Chú thích: có camera hải quan lỗi loại này -> icon camera vàng */
+.lay-lg-ico.hq svg:not(.lay-lg-fx) { fill: #f5c400; }
+
+/* Nền trắng (màn hình trắng): icon vàng cần viền tối để nhìn rõ */
+.lay-lg-ico.wht.hq svg:not(.lay-lg-fx) {
+  stroke: #7a5a00;
+  stroke-width: 1.6;
+  paint-order: stroke;
+}
+
+/* Camera lỗi nháy giống dashboard */
+
+/* Camera lỗi nháy giống dashboard */
+
+.lay-pin.blink {
+  animation: layBlink 2s infinite;
+}
+
+.lay-pin.blink::after{
+  content:'';
+  position:absolute;
+  inset:-8px;
+  border-radius:50%;
+  border:2px solid #d93025;
+  animation: layPulseRing 2s infinite;
+}
+
+/* Nháy icon */
+@keyframes layBlink{
+  0%,100%{
+    filter:brightness(1);
+  }
+  50%{
+    filter:brightness(1);
+  }
+}
+
+/* Vòng lan tỏa */
+@keyframes layPulseRing{
+  0%{
+    transform:scale(1);
+    opacity:0.9;
+  }
+
+  70%{
+    transform:scale(1.7);
+    opacity:0;
+  }
+
+  100%{
+    transform:scale(1.7);
+    opacity:0;
+  }
+}
+
+/* Picture Error Icon */
+.lay-pin.picerr {
+    width: 42px;
+    height: 42px;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+}
+
+.lay-pin.picerr .lay-picture-error {
+    display: block;
+    width: 42px;
+    height: 42px;
+    overflow: visible;
+}
+
+.lay-pin.picerr .lbl {
+    white-space: nowrap;
 }
