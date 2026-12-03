@@ -22,6 +22,7 @@
 .lay-lg-ico { margin: 0 3px; }   /* chừa chỗ cho vòng ngoài */
 .lay-lg-ico.off  { background: #d93025; }
 .lay-lg-ico.cov  { background: #1e9e57; }
+.lay-lg-ico.picerr  { background: #1e9e57; }   /* lỗi hình ảnh: nền xanh lá, vòng đỏ ngoài */
 .lay-lg-ico.cust { background: #f5c400; }
 .lay-lg-ico.blk  { background: #000; }
 .lay-lg-ico.wht  { background: #fff; }
@@ -187,22 +188,28 @@
   }
 }
 
-/* Picture Error Icon */
+/* Lỗi hình ảnh: cùng dạng với các icon lỗi khác (nền tròn + camera trắng + vòng đỏ ngoài) */
+.lay-lg-ico.picerr {
+  background: #1e9e57;
+  box-shadow: 0 0 0 1.5px #1f2d3d, 0 0 0 3.5px #d93025;   /* khe tối + vòng đỏ, giống offline / bị che / đen / trắng */
+}
+
 .lay-pin.picerr {
-    width: 42px;
-    height: 42px;
-    background: transparent !important;
-    border: none !important;
-    box-shadow: none !important;
+  background: #1e9e57 !important;
+  border-color: #fff !important;
+  outline: 3px solid #d93025;
+  outline-offset: 0;
 }
+/* Dấu "!" đỏ có sẵn của .hl-bad bị trùng với dấu "!" mới trong icon -> ẩn bớt */
+.lay-pin.picerr::before { display: none; }
 
-.lay-pin.picerr .lay-picture-error {
-    display: block;
-    width: 42px;
-    height: 42px;
-    overflow: visible;
+.lay-cone.picerr {
+  fill: rgba(107, 114, 128, 0.2) !important;
+  stroke: #1e9e57 !important;
 }
-
-.lay-pin.picerr .lbl {
-    white-space: nowrap;
+.lay-lg-ico.picerr svg:not(.lay-lg-fx) {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -52%);
 }
