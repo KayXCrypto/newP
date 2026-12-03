@@ -1181,3 +1181,25 @@ body {
 .card-camera .circle-wrap .circle.white.is-zero::before {
   background-size: 100% 100%, 100% 100% !important;
 }
+
+
+/* ===== Ô "Lỗi hình ảnh" (picture_error): camera trắng + ảnh xám có vết nứt, nền xanh, vòng đỏ ngoài ===== */
+.card-camera {
+  --cam-pe: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><g transform='translate(12 12) scale(.72) translate(-12 -12)'><path fill='white' d='M17 10.5V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3.5l5 4v-11l-5 4z'/><rect x='4' y='7' width='11' height='10' rx='1' fill='%238a94a6'/><circle cx='6.8' cy='9.8' r='1' fill='%23e5e7eb'/><path d='M4 17 L7.6 12.6 L9.6 15 L11.4 13 L15 17 Z' fill='%23e5e7eb'/><polyline points='12,7 9.8,10.4 11.4,11.8 8.8,14.4 10.4,15.4 9,17' fill='none' stroke='white' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'/><polyline points='12,7 9.8,10.4 11.4,11.8 8.8,14.4 10.4,15.4 9,17' fill='none' stroke='%234b5563' stroke-width='.9' stroke-linejoin='round' stroke-linecap='round'/></g></svg>");
+}
+.card-camera .circle-wrap .circle.picerr::before,
+.card-camera .circle-wrap .circle.picerr.is-zero::before {
+  background-image: var(--cam-pe) !important;
+  background-color: #1e9e57 !important;
+  background-size: 100% 100% !important;
+  outline: 2px solid #d93025 !important;
+  outline-offset: 2px;
+}
+/* > 0: nháy vòng đỏ, số đỏ, click được */
+.card-camera .circle.picerr:not(.is-zero)::before {
+  --ring: rgba(220, 50, 50, .55);
+  animation: cam-ring 2s infinite;
+}
+.card-camera .circle.picerr:not(.is-zero) { color: #ff4d4f !important; cursor: pointer; }
+/* = 0: không nháy, không click, số trắng */
+.card-camera .circle.picerr.is-zero { color: #fff; pointer-events: none; cursor: default; }
