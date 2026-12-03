@@ -207,9 +207,8 @@
   fill: rgba(107, 114, 128, 0.2) !important;
   stroke: #1e9e57 !important;
 }
-.lay-lg-ico.picerr svg:not(.lay-lg-fx) {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -52%);
+/* Picture Error: camera gốc ẩn đi, icon (camera trắng + ảnh xám) do lớp fx vẽ, nằm giữa hình tròn */
+.lay-lg-ico.picerr svg:not(.lay-lg-fx),
+.lay-pin.picerr svg:not(.lay-pin-fx) {
+  display: none;
 }
