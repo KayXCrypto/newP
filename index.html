@@ -7,6 +7,8 @@
     <link rel="icon" type="image/png" href="./images/logo.png">
     <link rel="stylesheet" href="./style/index.css?v=9">
     <link rel="stylesheet" href="./style/layout.css?v=7">
+    <link rel="stylesheet" href="./style/process.css?v=2">
+
 </head>
 
 <body>
@@ -86,6 +88,11 @@
                         <div class="circle-label" id="camera-white-label">???(?)</div>
                     </div>
                     <div class="circle-wrap">
+                        <div class="circle white clickable is-zero" id="camera-white"
+                            onclick="openModal('camera', 'picture_error')">0</div>
+                        <div class="circle-label" id="camera-picture_error-label">???(?)</div>
+                    </div>
+                    <div class="circle-wrap">
                         <div class="circle exception clickable" id="camera-exception"
                             onclick="openModal('camera_exception')">0</div>
                         <div class="circle-label" id="camera-exception-label">???(?)</div>
@@ -142,7 +149,8 @@
                 <div class="card-title" id='hr_face-title-text'>?????????(??)</div>
                 <div class="circles-row">
                     <div class="circle-wrap">
-                        <div class="circle abnormal clickable" id="hr_face-abnormal" onclick="openModal('hr_face')">0</div>
+                        <div class="circle abnormal clickable" id="hr_face-abnormal" onclick="openModal('hr_face')">0
+                        </div>
                         <div class="circle-label">???(?)</div>
                     </div>
                     <div class="circle-wrap">
@@ -197,7 +205,8 @@
                 <div class="card-title" id='hr_door-title-text'>?????????(??)</div>
                 <div class="circles-row">
                     <div class="circle-wrap">
-                        <div class="circle abnormal clickable" id="hr_door-abnormal" onclick="openModal('hr_door')">0</div>
+                        <div class="circle abnormal clickable" id="hr_door-abnormal" onclick="openModal('hr_door')">0
+                        </div>
                         <div class="circle-label">???(?)</div>
                     </div>
                     <div class="circle-wrap">
@@ -234,7 +243,8 @@
                 <div class="card-title" id='visitor-title-text'>????????</div>
                 <div class="circles-row">
                     <div class="circle-wrap">
-                        <div class="circle abnormal clickable" id="visitor-abnormal" onclick="openModal('visitor')">0</div>
+                        <div class="circle abnormal clickable" id="visitor-abnormal" onclick="openModal('visitor')">0
+                        </div>
                         <div class="circle-label">???(?)</div>
                     </div>
                     <div class="circle-wrap">
@@ -268,11 +278,15 @@
                             style="cursor: pointer; text-decoration: underline; color: #ff4d4f;">0</span>
                     </div>
                     <div id="camera-filter-bar" class="camera-filter-bar" style="display:none;">
-                        <button class="btn-filter" id="btn-filter-offline" onclick="setCameraFilter('offline')"></button>
-                        <button class="btn-filter" id="btn-filter-covered" onclick="setCameraFilter('covered')"></button>
-                        <button class="btn-filter" id="btn-filter-rotated" onclick="setCameraFilter('rotated')"></button>
+                        <button class="btn-filter" id="btn-filter-offline"
+                            onclick="setCameraFilter('offline')"></button>
+                        <button class="btn-filter" id="btn-filter-covered"
+                            onclick="setCameraFilter('covered')"></button>
+                        <button class="btn-filter" id="btn-filter-rotated"
+                            onclick="setCameraFilter('rotated')"></button>
                         <button class="btn-filter" id="btn-filter-black" onclick="setCameraFilter('black')"></button>
                         <button class="btn-filter" id="btn-filter-white" onclick="setCameraFilter('white')"></button>
+                        <button class="btn-filter" id="btn-filter-picture_error" onclick="setCameraFilter('picture_error')"></button>
                     </div>
                     <div id="modal-table-container"></div>
                 </div>
@@ -352,6 +366,10 @@
     <script src="./languages.js?v=9"></script>
     <script src="./js/mqtt.min.js"></script>
     <script src="./js/layout.js?v=8"></script>
+    <script>window.PROCESS_FLASK_URL = 'https://wvnitsec.wistron.com/camera_offline/';</script>
+    <script>window.MONITOR_FLASK_URL = 'https://10.69.22.130/camera_map';</script>
+    <script src="./js/process.js?v=2"></script>
+    <script src="./js/quick_link.js?v=1"></script>
     <script>
         // --- BI?N TOÀN C?C ---
         let CURRENT_DETAIL_DATA = null;
@@ -361,8 +379,8 @@
         let GLOBAL_CONTACTS_DATA = [];
         let CAMERA_FILTER = null;          // null = hi?n th? t?t c?
 
-        const CAMERA_FILTERS = ['offline', 'covered', 'rotated', 'black', 'white'];
-        let CAMERA_COUNTS = { offline: null, covered: null, rotated: null, black: null, white: null, exception: null };
+        const CAMERA_FILTERS = ['offline', 'covered', 'rotated', 'black', 'white','picture_error'];
+        let CAMERA_COUNTS = { offline: null, covered: null, rotated: null, black: null, white: null, picture_error: null, exception: null };
 
         // Lo?i detail g?i lên server theo nút dang ch?n (m?i lo?i là 1 SQL trong config.json)
         function cameraDetailType() {
@@ -385,7 +403,8 @@
                 covered: dict.camera_filter_covered,
                 rotated: dict.camera_filter_rotated,
                 black: dict.camera_filter_black,
-                white: dict.camera_filter_white
+                white: dict.camera_filter_white,
+                picture_error: dict.camera_filter_picture_error
             };
             CAMERA_FILTERS.forEach(k => {
                 const btn = document.getElementById('btn-filter-' + k);
@@ -496,6 +515,7 @@
             document.getElementById('login-btn-submit').textContent = dict.login_submit || 'Login';
             const loginInput = document.getElementById('login-password');
             if (loginInput) loginInput.placeholder = dict.login_password_placeholder || '';
+            if (window.ProcessPanel) ProcessPanel.setLang(lang);
             applyCameraFilterLabels();
         }
 
@@ -535,15 +555,16 @@
         });
 
         function updateDashboardUI(data) {
+            if (data.camera_process && window.ProcessPanel) ProcessPanel.update(data.camera_process);
             Object.keys(data).forEach(key => {
                 const abnormalEl = document.getElementById(`${key}-abnormal`);
                 const normalEl = document.getElementById(`${key}-normal`);
 
                 console.log(
-            key,
-            data[key].abnormal,
-            typeof data[key].abnormal
-        );
+                    key,
+                    data[key].abnormal,
+                    typeof data[key].abnormal
+                );
 
                 if (abnormalEl && normalEl) {
                     abnormalEl.textContent = data[key].abnormal;
@@ -697,9 +718,19 @@
                 mqttClient.publish(requestTopic, JSON.stringify({ ...payload, requestId }));
             });
         }
+        function hideTopTools() {
+            const t = document.querySelector('.top-tools');
+            if (t) t.style.display = 'none';
+        }
+
+        function showTopTools() {
+            const t = document.querySelector('.top-tools');
+            if (t) t.style.display = 'flex';
+        }
 
         // --- MODAL LOGIC ---
         async function openModal(type, presetFilter = null) {
+            hideTopTools();
             const dict = window.i18n[CURRENT_LANG];
             PREVIOUS_TYPE = type;
             CURRENT_TYPE = type;
@@ -927,7 +958,7 @@
             EDIT_ROW_INDEX = null;
             EDIT_ROW_DATA = null;
             CAMERA_FILTER = null;
-            IS_LOGGED_IN = false;
+            setLogin();
         }
 
         function downloadCSV() {
@@ -953,6 +984,15 @@
 
         // --- LOGIN & EDIT GUARD ---
         let IS_LOGGED_IN = false;
+        let AUTH_TOKEN = '';
+        let PENDING_LOGIN_CB = null;
+        function getAuthToken() { return AUTH_TOKEN; }
+        function resetLogin() { IS_LOGGED_IN = false; AUTH_TOKEN = ''; }
+        function requireLogin(cb) {
+            if (IS_LOGGED_IN && AUTH_TOKEN) { cb(); return; }
+            PENDING_LOGIN_CB = cb;
+            openLoginModal(null, null);
+        }
         let PENDING_EDIT_ROW_INDEX = null;
         let PENDING_EDIT_BTN_EL = null;
         let EDIT_ROW_DATA = null;
@@ -990,6 +1030,7 @@
             document.getElementById('login-overlay').classList.remove('active');
             PENDING_EDIT_ROW_INDEX = null;
             PENDING_EDIT_BTN_EL = null;
+            PENDING_LOGIN_CB = null;
         }
 
         function togglePasswordVisibility() {
@@ -1031,8 +1072,11 @@
 
                 if (response.ok && data.success) {
                     IS_LOGGED_IN = true;
+                    AUTH_TOKEN = data.token || '';
                     document.getElementById('login-overlay').classList.remove('active');
-                    if (PENDING_EDIT_ROW_INDEX !== null && PENDING_EDIT_BTN_EL !== null) {
+                    if (PENDING_LOGIN_CB) {
+                        const cb = PENDING_LOGIN_CB; PENDING_LOGIN_CB = null; cb();
+                    } else if (PENDING_EDIT_ROW_INDEX !== null && PENDING_EDIT_BTN_EL !== null) {
                         openEditModal(PENDING_EDIT_ROW_INDEX, PENDING_EDIT_BTN_EL);
                         PENDING_EDIT_ROW_INDEX = null;
                         PENDING_EDIT_BTN_EL = null;
@@ -1099,7 +1143,7 @@
 
             const row = EDIT_ROW_DATA;
             const nvrIp = row[1];
-            const nvr_cameraid = row[2];
+            const nvr_cameraid = row[3];
             const ipaddress = row[4];
 
             statusEl.style.color = '#aaa';
