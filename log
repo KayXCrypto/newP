@@ -1,64 +1,24 @@
+.lay-pin.picerr {
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    overflow: visible;
+}
 
-<svg xmlns="http://www.w3.org/2000/svg"
-     viewBox="0 0 240 230"
-     width="240" height="230">
+.lay-pin.picerr > svg.lay-picerr-svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
 
-  <!-- Outer warning circle -->
-  <circle cx="120" cy="103" r="83"
-          fill="none"
-          stroke="#ff3838"
-          stroke-width="7"/>
+.lay-lg-ico.picerr {
+    background: transparent !important;
+    overflow: visible;
+}
 
-  <!-- Camera body -->
-  <rect x="54" y="68" width="116" height="78"
-        rx="12" fill="#ffffff"/>
-
-  <!-- Camera lens housing -->
-  <path d="M170 84 L197 70
-           Q203 67 203 76
-           V139 Q203 146 197 143
-           L170 130 Z"
-        fill="#ffffff"/>
-
-  <!-- Broken image display -->
-  <rect x="64" y="78" width="96" height="58"
-        rx="5" fill="#343434"/>
-
-  <!-- Image landscape -->
-  <circle cx="87" cy="96" r="9" fill="#dddddd"/>
-  <path d="M64 130 L98 105 L119 125
-           L136 107 L160 133
-           V136 H64 Z"
-        fill="#aaaaaa"/>
-
-  <!-- Broken image crack -->
-  <path d="M126 78 L109 103 L127 115 L107 146"
-        fill="none"
-        stroke="#ffffff"
-        stroke-width="6"
-        stroke-linejoin="round"/>
-
-  <!-- Error badge -->
-  <circle cx="169" cy="147" r="25"
-          fill="#ff3030"
-          stroke="#171717"
-          stroke-width="4"/>
-
-  <!-- Exclamation mark -->
-  <path d="M169 133 V151"
-        stroke="#ffffff"
-        stroke-width="5"
-        stroke-linecap="round"/>
-
-  <circle cx="169" cy="160" r="3" fill="#ffffff"/>
-
-  <!-- Label -->
-  <text x="120" y="215"
-        fill="#ffffff"
-        font-size="15"
-        font-weight="bold"
-        text-anchor="middle">
-    Camera lỗi hình ảnh
-  </text>
-
-</svg>
+.lay-lg-ico.picerr > svg.lay-picerr-svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
