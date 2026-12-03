@@ -1,13 +1,17 @@
+
 import psycopg2
 from psycopg2 import sql
-from datetime import datetime
-
+from psycopg2.extras import execute_values
 import sys
 
 sys.stdout.reconfigure(encoding='utf-8')
 sys.stderr.reconfigure(encoding='utf-8')
 
-# Thông tin kết nối cho cơ sở dữ liệu nguồn
+# =========================================
+# DATABASE CONFIGURATION
+# =========================================
+
+# Database nguồn
 db_source_params = {
     "database": "network_monitor",
     "user": "otkanban",
@@ -16,7 +20,7 @@ db_source_params = {
     "port": "5432",
 }
 
-# Thông tin kết nối cho cơ sở dữ liệu đích
+# Database đích
 db_dest_params = {
     "database": "VNCCISQ1",
     "user": "itdmd",
@@ -25,13 +29,13 @@ db_dest_params = {
     "port": "5433",
 }
 
-# Tên bảng nguồn
 source_table_name = "v_camera_status"
-# Tên bảng đích
 destination_table_name = "itsec_camera_offline"
 
-# Các cột mà chúng ta sẽ SELECT từ nguồn VÀ CHÈN vào đích.
-# Thứ tự của danh sách này PHẢI KHỚP với thứ tự các giá trị được trả về từ câu lệnh SELECT.
+# =========================================
+# COLUMNS
+# =========================================
+
 columns_for_insert = [
     "nvr_ip",
     "nvr_cameraid",
@@ -48,140 +52,240 @@ columns_for_insert = [
     "excludeupdatedate"
 ]
 
-def copy_data_between_dbs(source_params, dest_params, src_table, dest_table, columns):
+# Các trường dùng để xác định bản ghi
+conflict_keys = [
+    "nvr_ip",
+    "nvr_cameraid",
+    "name",
+    "ipaddress"
+]
+
+
+# =========================================
+# MAIN FUNCTION
+# =========================================
+
+def copy_data_between_dbs(
+    source_params,
+    dest_params,
+    src_table,
+    dest_table,
+    columns
+):
+
     conn_source = None
     conn_dest = None
     cur_source = None
     cur_dest = None
+
     try:
-        # 1. Kết nối tới cơ sở dữ liệu nguồn
-        print("Đang kết nối tới cơ sở dữ liệu nguồn...")
+
+        # -------------------------------------
+        # 1. CONNECT SOURCE DATABASE
+        # -------------------------------------
+
+        print("Connecting to source database...")
+
         conn_source = psycopg2.connect(**source_params)
         cur_source = conn_source.cursor()
-        print("Kết nối tới cơ sở dữ liệu nguồn thành công.")
 
-        # 2. Kết nối tới cơ sở dữ liệu đích
-        print("Đang kết nối tới cơ sở dữ liệu đích...")
+        print("Connected to source database successfully.")
+
+        # -------------------------------------
+        # 2. CONNECT DESTINATION DATABASE
+        # -------------------------------------
+
+        print("Connecting to destination database...")
+
         conn_dest = psycopg2.connect(**dest_params)
         cur_dest = conn_dest.cursor()
-        print("Kết nối tới cơ sở dữ liệu đích thành công.")
 
-        # --- BẮT ĐẦU THÊM LỆNH XÓA DỮ LIỆU CŨ ---
-        print(f"Đang xóa dữ liệu cũ trong bảng '{dest_table}'...")
-        delete_query = sql.SQL("DELETE FROM {}").format(sql.Identifier(dest_table))
-        cur_dest.execute(delete_query)
-        print(f"Đã xóa {cur_dest.rowcount} bản ghi cũ khỏi bảng '{dest_table}'.")
-        # --- KẾT THÚC THÊM LỆNH XÓA DỮ LIỆU CŨ ---
+        print("Connected to destination database successfully.")
 
-        # 3. Xây dựng câu lệnh SELECT phức tạp
-        print(f"Đang lấy dữ liệu từ bảng '{src_table}' với các phép biến đổi...")
+        # -------------------------------------
+        # 3. SELECT DATA FROM SOURCE
+        # -------------------------------------
 
-        # Các biểu thức cho từng cột trong câu lệnh SELECT
-        # Đảm bảo mọi thứ được bao bởi sql.SQL() trước khi gọi .as_()
+        print(f"Reading data from {src_table}...")
+
         select_expressions = [
-            # Cột nvr_ip
-            sql.SQL('{} AS {}').format(sql.Identifier('nvr_ip'), sql.Identifier('nvr_ip')),
 
-            # Cột channel AS nvr_cameraid
-            sql.SQL('{} AS {}').format(sql.Identifier('channel'), sql.Identifier('nvr_cameraid')),
+            sql.Identifier('nvr_ip'),
 
-            # Cột camera_name AS name
-            sql.SQL('{} AS {}').format(sql.Identifier('camera_name'), sql.Identifier('name')),
+            sql.SQL('{} AS {}').format(
+                sql.Identifier('channel'),
+                sql.Identifier('nvr_cameraid')
+            ),
 
-            # Cột camera_ip AS ipaddress
-            sql.SQL('{} AS {}').format(sql.Identifier('camera_ip'), sql.Identifier('ipaddress')),
+            sql.SQL('{} AS {}').format(
+                sql.Identifier('camera_name'),
+                sql.Identifier('name')
+            ),
 
-            # CASE WHEN cho status
+            sql.SQL('{} AS {}').format(
+                sql.Identifier('camera_ip'),
+                sql.Identifier('ipaddress')
+            ),
+
+            # Camera status mapping
             sql.SQL("""
                 CASE
-                    WHEN status = 'ok' THEN 1 --bình thường
-                    WHEN status = 'offline' THEN 0 --ngoại tuyến
-                    when status in ('covered','suspect') then 2 -- bị che 
-                    when status = 'moved' then 3 -- xoay góc
-                    when status = 'no_night_vision' then 4 --màn hình đen
-                    when status = 'bright' then 5 -- màn hình trắng
-                    ELSE 6 
+                    WHEN status = 'ok' THEN 1
+                    WHEN status = 'offline' THEN 0
+                    WHEN status IN ('covered', 'suspect') THEN 2
+                    WHEN status = 'moved' THEN 3
+                    WHEN status = 'no_night_vision' THEN 4
+                    WHEN status = 'bright' THEN 5
+                    ELSE 6
                 END AS status
-            """), # Không cần .as_() nếu alias đã có trong chuỗi SQL
+            """),
 
-            # Các cột chuỗi rỗng cố định
             sql.SQL("NULL AS offlineminute"),
+
             sql.SQL("NULL AS offlinetime"),
 
-            # Cột last_checked AS trandate
-            sql.SQL('{} AS {}').format(sql.Identifier('last_checked'), sql.Identifier('trandate')),
+            sql.SQL('{} AS {}').format(
+                sql.Identifier('last_checked'),
+                sql.Identifier('trandate')
+            ),
 
-            # Lấy thời gian hiện tại từ DB
             sql.SQL("NOW() AS updatedate"),
 
-            # Cột chuỗi rỗng cố định
             sql.SQL("'' AS remark"),
 
-            # Cột reason AS excludecamera
             sql.SQL("'' AS excludecamera"),
 
-            # Các cột chuỗi rỗng cố định
             sql.SQL("NULL AS excludecreatedate"),
-            sql.SQL("NULL AS excludeupdatedate"),
+
+            sql.SQL("NULL AS excludeupdatedate")
         ]
 
-        # Xây dựng câu lệnh SELECT hoàn chỉnh
-        select_query = sql.SQL("SELECT {} FROM {}").format(
-            sql.SQL(', ').join(select_expressions), # join trả về Composed, nên nó sẽ được tự động xử lý bởi outer sql.SQL
+        select_query = sql.SQL(
+            "SELECT {} FROM {}"
+        ).format(
+            sql.SQL(', ').join(select_expressions),
             sql.Identifier(src_table)
         )
 
-        # Thực thi câu lệnh SELECT
         cur_source.execute(select_query)
+
         rows = cur_source.fetchall()
-        print(f"Đã lấy được {len(rows)} bản ghi từ bảng nguồn sau khi biến đổi.")
+
+        print(f"Retrieved {len(rows)} records from source.")
 
         if not rows:
-            print("Không có dữ liệu để sao chép.")
+            print("No data to process.")
             return
 
-        # 4. Chèn dữ liệu vào bảng đích
-        print(f"Đang chèn dữ liệu vào bảng '{dest_table}'...")
+        # -------------------------------------
+        # 4. BUILD UPSERT QUERY
+        # -------------------------------------
 
-        # Xây dựng câu lệnh INSERT với các placeholder
-        insert_query_template = sql.SQL("INSERT INTO {} ({}) VALUES ({})")
-        placeholders = sql.SQL(', ').join(sql.Placeholder() * len(columns))
-        insert_query = insert_query_template.format(
-            sql.Identifier(dest_table),
-            sql.SQL(', ').join(map(sql.Identifier, columns)),
-            placeholders
+        print("Preparing UPSERT query...")
+
+        insert_columns = sql.SQL(', ').join(
+            map(sql.Identifier, columns)
         )
 
-        # Sử dụng executemany để chèn dữ liệu
-        cur_dest.executemany(insert_query, rows)
+        placeholders = sql.SQL(', ').join(
+            sql.Placeholder() * len(columns)
+        )
 
-        # 5. Commit các thay đổi vào cơ sở dữ liệu đích
+        conflict_columns = sql.SQL(', ').join(
+            map(sql.Identifier, conflict_keys)
+        )
+
+        # Chỉ UPDATE 3 trường này khi key đã tồn tại
+        update_columns = [
+            "status",
+            "trandate",
+            "updatedate"
+        ]
+
+        update_set = sql.SQL(', ').join([
+            sql.SQL("{} = EXCLUDED.{}").format(
+                sql.Identifier(col),
+                sql.Identifier(col)
+            )
+            for col in update_columns
+        ])
+
+        upsert_query = sql.SQL("""
+            INSERT INTO {} ({})
+            VALUES ({})
+            ON CONFLICT ({})
+            DO UPDATE SET {}
+        """).format(
+            sql.Identifier(dest_table),
+            insert_columns,
+            placeholders,
+            conflict_columns,
+            update_set
+        )
+
+        # -------------------------------------
+        # 5. EXECUTE UPSERT
+        # -------------------------------------
+
+        print(f"Upserting {len(rows)} records...")
+
+        cur_dest.executemany(upsert_query, rows)
+
+        affected_rows = cur_dest.rowcount
+
+        # -------------------------------------
+        # 6. COMMIT
+        # -------------------------------------
+
         conn_dest.commit()
-        print(f"Đã chèn thành công {len(rows)} bản ghi vào bảng '{dest_table}'.")
+
+        print("----------------------------------------")
+        print("UPSERT COMPLETED SUCCESSFULLY")
+        print(f"Source records : {len(rows)}")
+        print(f"Affected rows  : {affected_rows}")
+        print("----------------------------------------")
 
     except psycopg2.OperationalError as e:
-        print(f"Lỗi kết nối cơ sở dữ liệu: {e}")
+
+        print(f"Database connection error: {e}")
+
     except psycopg2.Error as e:
-        print(f"Lỗi cơ sở dữ liệu: {e}")
+
+        print(f"Database error: {e}")
+
         if conn_dest:
-            conn_dest.rollback() # Hoàn tác nếu có lỗi khi chèn
+            conn_dest.rollback()
+
     except Exception as e:
-        print(f"Đã xảy ra lỗi không mong muốn: {e}")
+
+        print(f"Unexpected error: {e}")
+
+        if conn_dest:
+            conn_dest.rollback()
+
     finally:
-        # 6. Đóng kết nối
+
         if cur_source:
             cur_source.close()
+
         if conn_source:
             conn_source.close()
-            print("Đã đóng kết nối cơ sở dữ liệu nguồn.")
+            print("Source connection closed.")
+
         if cur_dest:
             cur_dest.close()
+
         if conn_dest:
             conn_dest.close()
-            print("Đã đóng kết nối cơ sở dữ liệu đích.")
+            print("Destination connection closed.")
 
-# Gọi hàm để thực hiện sao chép dữ liệu
+
+# =========================================
+# RUN
+# =========================================
+
 if __name__ == "__main__":
+
     copy_data_between_dbs(
         db_source_params,
         db_dest_params,
