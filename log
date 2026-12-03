@@ -1,85 +1,26 @@
-Được. Mình sẽ sử dụng đúng thiết kế SVG bạn cung cấp để làm icon cho trạng thái **Picture Error**, thay vì icon camera cảnh báo đơn giản trước đó.
-
-Trong `LayoutViewer`, bạn thay đổi như sau.
-
-### **1. Thay PICTURE_ERROR_SVG**
-
-Giữ nguyên hình camera, hình ảnh bị nứt, vòng tròn cảnh báo đỏ và dấu chấm than. Bỏ phần chữ bên dưới vì tên camera đã được hiển thị bằng `.lbl`.
-
-```
-var PICTURE_ERROR_SVG =
-  '<svg class="lay-picture-error" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 230">' +
-
-    '<circle cx="120" cy="103" r="83" fill="none" stroke="#ff3838" stroke-width="7"/>' +
-
-    '<rect x="54" y="68" width="116" height="78" rx="12" fill="#ffffff"/>' +
-
-    '<path d="M170 84 L197 70 Q203 67 203 76 V139 Q203 146 197 143 L170 130 Z" fill="#ffffff"/>' +
-
-    '<rect x="64" y="78" width="96" height="58" rx="5" fill="#343434"/>' +
-
-    '<circle cx="87" cy="96" r="9" fill="#dddddd"/>' +
-
-    '<path d="M64 130 L98 105 L119 125 L136 107 L160 133 V136 H64 Z" fill="#aaaaaa"/>' +
-
-    '<path d="M126 78 L109 103 L127 115 L107 146" fill="none" stroke="#ffffff" stroke-width="6" stroke-linejoin="round"/>' +
-
-    '<circle cx="169" cy="147" r="25" fill="#ff3030" stroke="#171717" stroke-width="4"/>' +
-
-    '<path d="M169 133 V151" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>' +
-
-    '<circle cx="169" cy="160" r="3" fill="#ffffff"/>' +
-
-  '</svg>';
-```
-
-### **2. Sửa drawAll()**
-
-Thay đoạn:
-
-```
-p.innerHTML = CAM_SVG + fx.replace('lay-lg-fx', 'lay-pin-fx') +
-  (m.cat === 'picture_error' ? PICTURE_ERROR_SVG : '');
-```
-
-Bằng:
-
-```
-if (m.cat === 'picture_error') {
-    p.innerHTML = PICTURE_ERROR_SVG;
-} else {
-    p.innerHTML = CAM_SVG + fx.replace('lay-lg-fx', 'lay-pin-fx');
-}
-```
-
-### **3. CSS hiển thị icon**
-
-```
-/* Picture Error Icon */
+/* Picture Error pin */
 .lay-pin.picerr {
-    width: 42px;
-    height: 42px;
     background: transparent !important;
-    border: none !important;
+    border: 0 !important;
     box-shadow: none !important;
-}
-
-.lay-pin.picerr .lay-picture-error {
-    display: block;
-    width: 42px;
-    height: 42px;
     overflow: visible;
 }
 
-.lay-pin.picerr .lbl {
-    white-space: nowrap;
+.lay-pin.picerr > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
 }
-```
 
-### **4. Kết quả**
+/* Picture Error legend */
+.lay-lg-ico.picerr {
+    background: transparent !important;
+    overflow: visible;
+}
 
-Picture Error
-
-Camera lỗi hình ảnh
-
-**Lưu ý:** Các phần phân loại `picture_error`, `BAD_CATS`, Legend và đếm số camera lỗi ở câu trả lời trước vẫn được giữ nguyên. Icon mới chỉ thay đổi phần hiển thị của camera trên mặt bằng.
+.lay-lg-ico.picerr > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
