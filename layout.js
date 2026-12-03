@@ -122,6 +122,26 @@
     '<path d="M17 10.5V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3.5l5 4v-11l-5 4z"/>' +
     '</svg>';
 
+    // Picture Error: camera trong nền tròn xanh lá, không có dấu chấm than.
+  var PICERR_SVG =
+    '<svg class="lay-picerr-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 230">' +
+      '<circle cx="120" cy="115" r="104" fill="#16a34a" stroke="#4ade80" stroke-width="8"/>' +
+
+      // Khung hình
+      '<rect x="48" y="66" width="120" height="82" rx="13" fill="#fff"/>' +
+      '<rect x="57" y="75" width="102" height="64" rx="7" fill="#374151"/>' +
+
+      // Mặt trời
+      '<circle cx="83" cy="96" r="9" fill="#f3f4f6"/>' +
+
+      // Núi và phong cảnh
+      '<path d="M62 130 L88 103 L108 121 L128 94 L155 130 Z" fill="#d1d5db"/>' +
+      '<path d="M100 130 L125 106 L145 130 Z" fill="#9ca3af"/>' +
+
+      // Thân camera và ống kính
+      '<path d="M168 87 L199 69 Q207 65 207 75 V139 Q207 148 199 143 L168 126 Z" fill="#fff"/>' +
+    '</svg>';
+
   var LG_FX = {
     off:
       '<svg class="lay-lg-fx" viewBox="0 0 20 20">' +
@@ -509,7 +529,9 @@
             ? LG_FX.rot
             : (m.cat === 'picture_error' ? LG_FX.picerr : '')));
 
-      p.innerHTML = CAM_SVG + fx.replace('lay-lg-fx', 'lay-pin-fx');
+      p.innerHTML = m.cat === 'picture_error'
+  ? PICERR_SVG
+  : CAM_SVG + fx.replace('lay-lg-fx', 'lay-pin-fx');
 
       p.style.left = (m.x * W) + 'px';
       p.style.top = (m.y * H) + 'px';
@@ -609,7 +631,9 @@
       );
 
       // Dùng đúng SVG Picture Error trong Legend.
-      ico.innerHTML = CAM_SVG + (LG_FX[it[1]] || '')
+      ico.innerHTML = it[0] === 'picture_error'
+  ? PICERR_SVG
+  : CAM_SVG + (LG_FX[it[1]] || '');
 
       chip.appendChild(ico);
 
