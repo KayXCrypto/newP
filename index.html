@@ -88,7 +88,7 @@
                         <div class="circle-label" id="camera-white-label">???(?)</div>
                     </div>
                     <div class="circle-wrap">
-                        <div class="circle white clickable is-zero" id="camera-white"
+                        <div class="circle picerr clickable is-zero" id="camera-picture_error"
                             onclick="openModal('camera', 'picture_error')">0</div>
                         <div class="circle-label" id="camera-picture_error-label">???(?)</div>
                     </div>
@@ -466,7 +466,7 @@
             const covLabel = document.getElementById('camera-covered-label');
             if (covLabel) covLabel.textContent = `${dict.covered || dict.camera_filter_covered}(${dict.unit_tai})`;
 
-            [['black', 'black_screen'], ['white', 'white_screen'], ['rotated', 'rotated']].forEach(([k, dk]) => {
+            [['black', 'black_screen'], ['white', 'white_screen'], ['rotated', 'rotated'], ['picture_error', 'camera_filter_picture_error']].forEach(([k, dk]) => {
                 const lb = document.getElementById(`camera-${k}-label`);
                 if (lb) lb.textContent = `${dict[dk] || dk}(${dict.unit_tai})`;
             });
@@ -598,7 +598,7 @@
                     }
 
                     // 3 ô ph?: màn hình den / màn hình tr?ng / b? xoay l?ch
-                    ['black', 'white', 'rotated'].forEach(k => {
+                    ['black', 'white', 'rotated', 'picture_error'].forEach(k => {
                         const el = document.getElementById('camera-' + k);
                         if (!el) return;
 
