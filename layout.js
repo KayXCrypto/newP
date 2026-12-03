@@ -122,33 +122,6 @@
     '<path d="M17 10.5V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3.5l5 4v-11l-5 4z"/>' +
     '</svg>';
 
-  // Picture Error SVG icon.
-  // Không chứa chữ Picture Error bên trong icon.
-  var PICTURE_ERROR_SVG =
-    '<svg class="lay-picture-error" xmlns="http://www.w3.org/2000/svg" viewBox="34 18 174 174">' +
-
-    '<circle cx="120" cy="103" r="83" fill="none" stroke="#ff3838" stroke-width="7"/>' +
-
-    '<rect x="54" y="68" width="116" height="78" rx="12" fill="#ffffff"/>' +
-
-    '<path d="M170 84 L197 70 Q203 67 203 76 V139 Q203 146 197 143 L170 130 Z" fill="#ffffff"/>' +
-
-    '<rect x="64" y="78" width="96" height="58" rx="5" fill="#343434"/>' +
-
-    '<circle cx="87" cy="96" r="9" fill="#dddddd"/>' +
-
-    '<path d="M64 130 L98 105 L119 125 L136 107 L160 133 V136 H64 Z" fill="#aaaaaa"/>' +
-
-    '<path d="M126 78 L109 103 L127 115 L107 146" fill="none" stroke="#ffffff" stroke-width="6" stroke-linejoin="round"/>' +
-
-    '<circle cx="169" cy="147" r="25" fill="#ff3030" stroke="#171717" stroke-width="4"/>' +
-
-    '<path d="M169 133 V151" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>' +
-
-    '<circle cx="169" cy="160" r="3" fill="#ffffff"/>' +
-
-    '</svg>';
-
   var LG_FX = {
     off:
       '<svg class="lay-lg-fx" viewBox="0 0 20 20">' +
@@ -169,6 +142,33 @@
       '<path d="M5.5,15.5 Q10,19.5 14.5,15.5" fill="none" stroke="rgba(0,0,0,.45)" stroke-width="2.6" stroke-linecap="round"/>' +
       '<path d="M5.5,15.5 Q10,19.5 14.5,15.5" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/>' +
       '<polygon points="15.8,14.2 14.6,17.6 12.4,15.4" fill="#fff" stroke="rgba(0,0,0,.45)" stroke-width="1" stroke-linejoin="round"/>' +
+      '</svg>',
+    picerr:
+      '<svg class="lay-lg-fx" viewBox="0 0 20 20">' +
+
+      /* nền xanh lá */
+      '<circle cx="10" cy="10" r="8.5" fill="#2e7d32"/>' +
+
+      /* khung ảnh */
+      '<rect x="5" y="5.5" width="8" height="6.2" rx="0.8" ' +
+      'fill="none" stroke="#fff" stroke-width="0.9"/>' +
+
+      /* mặt trời */
+      '<circle cx="7" cy="7.2" r="0.8" fill="#fff"/>' +
+
+      /* núi */
+      '<path d="M5.8 10.5 L8 8.2 L9.8 9.8 L12.2 7.5 L13 10.5 Z" ' +
+      'fill="#fff"/>' +
+
+      /* vết nứt */
+      '<path d="M10 5.2 L8.8 8 L10 8.5 L8.8 11.5" ' +
+      'fill="none" stroke="#fff" stroke-width="0.9" ' +
+      'stroke-linecap="round" stroke-linejoin="round"/>' +
+
+      /* thân camera */
+      '<path d="M13 6.5 L15.5 5.5 Q16 5.3 16 6 V11 Q16 11.7 15.5 11.5 L13 10.5 Z" ' +
+      'fill="#fff"/>' +
+
       '</svg>'
   };
 
@@ -505,14 +505,11 @@
         ? LG_FX.off
         : (m.cat === 'covered'
           ? LG_FX.cov
-          : (rotated ? LG_FX.rot : ''));
+          : (rotated
+            ? LG_FX.rot
+            : (m.cat === 'picture_error' ? LG_FX.picerr : '')));
 
-      // Picture Error sử dụng SVG riêng.
-      if (m.cat === 'picture_error') {
-        p.innerHTML = PICTURE_ERROR_SVG;
-      } else {
-        p.innerHTML = CAM_SVG + fx.replace('lay-lg-fx', 'lay-pin-fx');
-      }
+      p.innerHTML = CAM_SVG + fx.replace('lay-lg-fx', 'lay-pin-fx');
 
       p.style.left = (m.x * W) + 'px';
       p.style.top = (m.y * H) + 'px';
@@ -612,9 +609,7 @@
       );
 
       // Dùng đúng SVG Picture Error trong Legend.
-      ico.innerHTML = it[0] === 'picture_error'
-        ? PICTURE_ERROR_SVG
-        : CAM_SVG + (LG_FX[it[1]] || '');
+      ico.innerHTML = CAM_SVG + (LG_FX[it[1]] || '')
 
       chip.appendChild(ico);
 
