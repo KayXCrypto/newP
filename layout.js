@@ -143,7 +143,7 @@
       '<path d="M5.5,15.5 Q10,19.5 14.5,15.5" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/>' +
       '<polygon points="15.8,14.2 14.6,17.6 12.4,15.4" fill="#fff" stroke="rgba(0,0,0,.45)" stroke-width="1" stroke-linejoin="round"/>' +
       '</svg>',
-            picerr:
+         picerr:
       '<svg class="lay-lg-fx" viewBox="0 0 24 24">' +
       '<g transform="translate(12 12) scale(0.78) translate(-12 -12)">' +
 
@@ -153,8 +153,13 @@
       /* ảnh bên trong camera: nền xám */
       '<rect x="4" y="7" width="11" height="10" rx="1" fill="#8a94a6"/>' +
 
-      /* tia sét ở giữa khung ảnh (tâm 9.5,12) */
-      '<path d="M10.6 7.8 L7.4 12.6 L9.3 12.6 L8.4 16.2 L11.8 11.2 L9.8 11.2 Z" fill="#ffd400" stroke="#7a5a00" stroke-width="0.4" stroke-linejoin="round"/>' +
+      /* mặt trời + núi */
+      '<circle cx="6.8" cy="9.8" r="1" fill="#e5e7eb"/>' +
+      '<path d="M4 17 L7.6 12.6 L9.6 15 L11.4 13 L15 17 Z" fill="#e5e7eb"/>' +
+
+      /* vết nứt zigzag chạy chéo: lõi tối, viền trắng */
+      '<polyline points="12,7 9.8,10.4 11.4,11.8 8.8,14.4 10.4,15.4 9,17" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' +
+      '<polyline points="12,7 9.8,10.4 11.4,11.8 8.8,14.4 10.4,15.4 9,17" fill="none" stroke="#4b5563" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round"/>' +
 
       '</g>' +
       '</svg>'
