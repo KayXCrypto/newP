@@ -143,32 +143,21 @@
       '<path d="M5.5,15.5 Q10,19.5 14.5,15.5" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/>' +
       '<polygon points="15.8,14.2 14.6,17.6 12.4,15.4" fill="#fff" stroke="rgba(0,0,0,.45)" stroke-width="1" stroke-linejoin="round"/>' +
       '</svg>',
-    picerr:
-      '<svg class="lay-lg-fx" viewBox="0 0 20 20">' +
+        picerr:
+      '<svg class="lay-lg-fx" viewBox="0 0 24 24">' +
+      '<g transform="translate(12 12) scale(0.78) translate(-12 -12)">' +
 
-      /* nền xanh lá */
-      '<circle cx="10" cy="10" r="8.5" fill="#1e9e57"/>' +
+      /* thân camera trắng (cùng hình với CAM_SVG, tâm đúng 12,12) */
+      '<path d="M17 10.5V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3.5l5 4v-11l-5 4z" fill="#fff"/>' +
 
-      /* khung ảnh */
-      '<rect x="5" y="5.5" width="8" height="6.2" rx="0.8" ' +
-      'fill="none" stroke="#fff" stroke-width="0.9"/>' +
+      /* ảnh bên trong camera: nền xám */
+      '<rect x="4" y="7" width="11" height="10" rx="1" fill="#8a94a6"/>' +
 
-      /* mặt trời */
-      '<circle cx="7" cy="7.2" r="0.8" fill="#fff"/>' +
+      /* mặt trời + núi (chi tiết ảnh) */
+      '<circle cx="7.3" cy="10" r="1.1" fill="#e5e7eb"/>' +
+      '<path d="M4.6 16 L8.4 12.4 L10.8 14.6 L12.6 13 L14.4 16 Z" fill="#e5e7eb"/>' +
 
-      /* núi */
-      '<path d="M5.8 10.5 L8 8.2 L9.8 9.8 L12.2 7.5 L13 10.5 Z" ' +
-      'fill="#fff"/>' +
-
-      /* vết nứt */
-      '<path d="M10 5.2 L8.8 8 L10 8.5 L8.8 11.5" ' +
-      'fill="none" stroke="#fff" stroke-width="0.9" ' +
-      'stroke-linecap="round" stroke-linejoin="round"/>' +
-
-      /* thân camera */
-      '<path d="M13 6.5 L15.5 5.5 Q16 5.3 16 6 V11 Q16 11.7 15.5 11.5 L13 10.5 Z" ' +
-      'fill="#fff"/>' +
-
+      '</g>' +
       '</svg>'
   };
 
