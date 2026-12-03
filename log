@@ -1,68 +1,64 @@
-Icon "画面异常" khác các icon còn lại vì nó dùng một SVG riêng tự vẽ sẵn vòng tròn đỏ mảnh, thay cho cách của các icon kia (vòng tròn nền màu, camera trắng, vòng đỏ ngoài dày). Mình đổi nó về cùng cách dựng: nền tròn, camera trắng, vòng đỏ ngoài, thêm một dấu "!" nhỏ để vẫn phân biệt được. Mình chỉ đưa các đoạn cần sửa, chưa chạy thử trên trình duyệt (`layout.css` của bạn chưa gửi nên chưa biết các rule `.picerr` hiện tại).
 
-## `layout.js`: 3 chỗ
+<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 240 230"
+     width="240" height="230">
 
-**1. Thêm hiệu ứng `picerr` vào object `LG_FX`** (sau mục `rot`, nhớ thêm dấu phẩy sau `rot`):
-```js
-    picerr:
-      '<svg class="lay-lg-fx" viewBox="0 0 20 20">' +
-      '<circle cx="14.8" cy="14.8" r="4" fill="#ff3030" stroke="#fff" stroke-width="1"/>' +
-      '<line x1="14.8" y1="12.8" x2="14.8" y2="15.2" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/>' +
-      '<circle cx="14.8" cy="16.9" r=".85" fill="#fff"/>' +
-      '</svg>'
-```
+  <!-- Outer warning circle -->
+  <circle cx="120" cy="103" r="83"
+          fill="none"
+          stroke="#ff3838"
+          stroke-width="7"/>
 
-**2. `drawAll()`**: thay đoạn tạo `fx` và `innerHTML` (từ `var fx = ...` đến hết khối `if (m.cat === 'picture_error') {...} else {...}`) bằng:
-```js
-      var fx = m.cat === 'offline'
-        ? LG_FX.off
-        : (m.cat === 'covered'
-          ? LG_FX.cov
-          : (rotated
-            ? LG_FX.rot
-            : (m.cat === 'picture_error' ? LG_FX.picerr : '')));
+  <!-- Camera body -->
+  <rect x="54" y="68" width="116" height="78"
+        rx="12" fill="#ffffff"/>
 
-      p.innerHTML = CAM_SVG + fx.replace('lay-lg-fx', 'lay-pin-fx');
-```
+  <!-- Camera lens housing -->
+  <path d="M170 84 L197 70
+           Q203 67 203 76
+           V139 Q203 146 197 143
+           L170 130 Z"
+        fill="#ffffff"/>
 
-**3. `renderLegend()`**: thay dòng `ico.innerHTML = it[0] === 'picture_error' ? ... ;` (3 dòng) bằng:
-```js
-      ico.innerHTML = CAM_SVG + (LG_FX[it[1]] || '');
-```
+  <!-- Broken image display -->
+  <rect x="64" y="78" width="96" height="58"
+        rx="5" fill="#343434"/>
 
-Sau đó có thể xóa hằng `PICTURE_ERROR_SVG` vì không còn dùng.
+  <!-- Image landscape -->
+  <circle cx="87" cy="96" r="9" fill="#dddddd"/>
+  <path d="M64 130 L98 105 L119 125
+           L136 107 L160 133
+           V136 H64 Z"
+        fill="#aaaaaa"/>
 
-## `layout.css`: thêm xuống cuối file
+  <!-- Broken image crack -->
+  <path d="M126 78 L109 103 L127 115 L107 146"
+        fill="none"
+        stroke="#ffffff"
+        stroke-width="6"
+        stroke-linejoin="round"/>
 
-Nếu trước đó bạn đã có các rule cho `.lay-lg-ico.picerr`, `.lay-pin.picerr` hoặc `.lay-picture-error`, xóa chúng đi, rồi dán:
+  <!-- Error badge -->
+  <circle cx="169" cy="147" r="25"
+          fill="#ff3030"
+          stroke="#171717"
+          stroke-width="4"/>
 
-```css
-/* Lỗi hình ảnh: cùng dạng với các icon lỗi khác (nền tròn + camera trắng + vòng đỏ ngoài) */
-.lay-lg-ico.picerr {
-  background: #6b7280;
-  box-shadow: 0 0 0 1.5px #1f2d3d, 0 0 0 3.5px #d93025;   /* khe tối + vòng đỏ, giống offline / bị che / đen / trắng */
-}
+  <!-- Exclamation mark -->
+  <path d="M169 133 V151"
+        stroke="#ffffff"
+        stroke-width="5"
+        stroke-linecap="round"/>
 
-.lay-pin.picerr {
-  background: #6b7280 !important;
-  border-color: #fff !important;
-  outline: 3px solid #d93025;
-  outline-offset: 0;
-}
-/* Dấu "!" đỏ có sẵn của .hl-bad bị trùng với dấu "!" mới trong icon -> ẩn bớt */
-.lay-pin.picerr::before { display: none; }
+  <circle cx="169" cy="160" r="3" fill="#ffffff"/>
 
-.lay-cone.picerr {
-  fill: rgba(107, 114, 128, 0.2) !important;
-  stroke: #6b7280 !important;
-}
-```
+  <!-- Label -->
+  <text x="120" y="215"
+        fill="#ffffff"
+        font-size="15"
+        font-weight="bold"
+        text-anchor="middle">
+    Camera lỗi hình ảnh
+  </text>
 
-## Kết quả
-
-- **Chú thích:** "Lỗi hình ảnh" có cùng kích thước và vòng đỏ ngoài với "Màn hình trắng", "Màn hình đen"... Camera nằm trong vòng tròn nền xám, dấu "!" đỏ ở góc dưới phải.
-- **Ghim trên bản đồ:** cùng kiểu, và vẫn nháy như các camera lỗi khác.
-- **Camera hải quan bị lỗi hình ảnh:** icon camera vẫn chuyển vàng nhờ các rule `.hq` và `.cust-bad` đã có, vì camera giờ là SVG thông thường.
-- Màu nền xám (`#6b7280`) đổi được ở 3 chỗ trong CSS nếu bạn muốn màu khác.
-
-Nếu bạn muốn nhận **toàn bộ file `layout.js`** thay vì ba đoạn sửa, báo mình, mình sẽ gửi lại cả file.
+</svg>
