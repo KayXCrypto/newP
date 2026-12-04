@@ -159,7 +159,7 @@
 
       /* vết nứt zigzag chạy chéo: lõi tối, viền trắng */
       '<polyline points="12,7 9.8,10.4 11.4,11.8 8.8,14.4 10.4,15.4 9,17" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' +
-      '<polyline points="12,7 9.8,10.4 11.4,11.8 8.8,14.4 10.4,15.4 9,17" fill="none" stroke="#4b5563" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round"/>' +
+      '<polyline points="12,7 9.8,10.4 11.4,11.8 8.8,14.4 10.4,15.4 9,17" fill="none" stroke="#ffffff" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round"/>' +
 
       '</g>' +
       '</svg>'
