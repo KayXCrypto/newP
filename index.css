@@ -264,7 +264,7 @@ body {
 }
 
 .circle-label {
-  font-size: calc(10px + 0.1vw);
+  font-size: calc(9px + 0.1vw);
   /* Tự động giãn từ 10px trở lên tùy màn hình */
   color: #aaa;
   white-space: nowrap;
@@ -593,7 +593,7 @@ body {
     flex-direction:row;
     align-items:center;
     justify-content:flex-start;
-    gap:15px;
+    gap:8px;
 
     width:auto;
     height:auto;
@@ -606,7 +606,7 @@ body {
     border-radius:0;
     box-shadow:none !important;
 
-    font-size:25px;
+    font-size:20px;
     font-weight:bold;
     line-height:1;
 }
@@ -1077,8 +1077,8 @@ body {
 
 /* Khung icon (thay cho hình tròn 25px) */
 .card-camera .circle-wrap .circle::before {
-  width: 34px !important;
-  height: 34px !important;
+  width: 25px !important;
+  height: 25px !important;
   border-radius: 50%;
   background-repeat: no-repeat !important;
   background-position: center !important;
