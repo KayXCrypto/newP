@@ -1,78 +1,41 @@
-Nguyên nhân nằm ở CSS của nút **All**. Trong file hiện tại, đoạn CSS `.status-filter .btn-all:hover` đang đổi nền sang `#f8f9fa`, khiến nút All bị thay đổi màu khi rê chuột hoặc tương tác với các nút khác.
+Tôi kiểm tra lại CSS trong file của bạn: có một nguyên nhân khác cần xử lý. Nhiều khả năng các nút đang dùng chung trạng thái `active` của Bootstrap (`.btn:active`, `.btn:focus` hoặc `.active`), nên khi nhấn Not Start, Ongoing hoặc Close, nút All cũng bị ảnh hưởng bởi CSS hoặc JavaScript quản lý trạng thái.
 
-### **1. Thay thế CSS hiện tại**
+Cách xử lý chắc chắn hơn là **tách trạng thái màu của từng nút**, không để trạng thái nhấn của nút khác tác động đến All.
 
-Tìm và thay toàn bộ đoạn CSS từ `/* All */` đến hết phần `.status-filter .btn-status-close:hover` bằng:
+Tôi thấy trong file gốc có lỗi cụ thể ở đoạn này:
 
 ```
-/* =========================
-   STATUS FILTER BUTTON
-========================= */
-
-/* All */
-.status-filter .btn-all {
-    background: #0d6efd !important;
-    color: #fff !important;
-    border: 1px solid #0d6efd !important;
+.status-filter .btn-all:hover {
+    filter:brightness(0.95);
+    background:#f8f9fa;
+    color:#fff;
+    border-color:#f8f9fa;
 }
+```
 
+Bạn hãy xóa đoạn trên và thêm CSS sau vào **cuối cùng của file CSS**, sau tất cả các CSS Bootstrap tùy chỉnh:
+
+```
+/* FIX: ALL BUTTON ALWAYS BLUE */
+.status-filter .btn-all,
 .status-filter .btn-all:hover,
 .status-filter .btn-all:focus,
-.status-filter .btn-all:active {
-    background: #0d6efd !important;
-    color: #fff !important;
-    border-color: #0d6efd !important;
+.status-filter .btn-all:active,
+.status-filter .btn-all.active,
+.status-filter .btn-all:focus-visible {
+    background-color: #0d6efd !important;
+    color: #ffffff !important;
+    border: 1px solid #0d6efd !important;
     box-shadow: none !important;
+    filter: none !important;
+    outline: none !important;
 }
 
-/* Not Start */
-.status-filter .btn-notstart {
-    background: #ff0000;
-    color: #fff;
-    border-color: #ff0000;
-}
-
-/* Ongoing */
-.status-filter .btn-ongoing {
-    background: #ff9900;
-    color: #fff;
-    border-color: #ff9900;
-}
-
-/* Close */
-.status-filter .btn-status-close {
-    background: #00b050;
-    color: #fff;
-    border-color: #00b050;
-}
-
-/* Hover các nút trạng thái */
-.status-filter .btn-notstart:hover {
-    background: #ff0000;
-    color: #fff;
-    border-color: #ff0000;
-}
-
-.status-filter .btn-ongoing:hover {
-    background: #ff9900;
-    color: #fff;
-    border-color: #ff9900;
-}
-
-.status-filter .btn-status-close:hover {
-    background: #00b050;
-    color: #fff;
-    border-color: #00b050;
+/* Không cho trạng thái nút khác ảnh hưởng đến ALL */
+.status-filter .btn:not(.btn-all):focus,
+.status-filter .btn:not(.btn-all):active {
+    box-shadow: none;
 }
 ```
 
-### **2. Kết quả**
-
-- **All:** Luôn giữ màu xanh `#0d6efd`.
-- **Not Start:** Luôn giữ màu đỏ.
-- **Ongoing:** Luôn giữ màu cam.
-- **Close:** Luôn giữ màu xanh lá.
-
-Đặc biệt, khi nhấn các nút Not Start, Ongoing hoặc Close, nút All không bị đổi màu do trạng thái `hover`, `focus` hoặc `active`.
-
-CSS này chỉ thay đổi giao diện, không ảnh hưởng đến chức năng lọc dữ liệu Flask.
+**Lưu ý:** Nếu vẫn xảy ra, tôi cần xem thêm file `camera_offline_record.html`, đặc biệt phần HTML chứa 4 nút All, Not Start, Ongoing, Close và JavaScript xử lý sự kiện click. File hiện tại bạn gửi chưa có phần HTML/JavaScript đó, nên chưa thể xác định liệu JavaScript có đang thay đổi class `active` của nút All hay không.
