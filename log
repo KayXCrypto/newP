@@ -1,69 +1,60 @@
-Tôi đã tìm thấy nguyên nhân chính xác trong file HTML bạn vừa gửi.
+/* =========================================
+   ĐỒNG NHẤT HIỆU ỨNG NHÁY CAMERA BẤT THƯỜNG
+   Tất cả số lượng > 0 sử dụng pulse-ring
+========================================= */
 
-Nút All hiện tại không có class btn-all, mà đang sử dụng class Bootstrap btn-primary hoặc btn-outline-primary:
-<a class="btn btn-sm {{ 'btn-primary' if status == 'all' else 'btn-outline-primary' }}"
-   href="{{ base }}status=all">
-
-
-Trong khi CSS trước đó lại nhắm đến .btn-all. Vì vậy CSS không kiểm soát được nút All.
-
-Ngoài ra, các nút trạng thái đang được gán class riêng theo Jinja2.
-1. Sửa HTML nút All
-Thay đoạn dòng 41–44 bằng:
-<a class="btn btn-sm btn-all"
-   href="{{ base }}status=all">
-    All <span class="badge bg-light text-dark">{{ counts_total }}</span>
-</a>
-
-
-2. Sửa CSS
-Xóa CSS cũ liên quan đến .btn-all và thêm đoạn sau vào cuối style.css:
-/* ALL - Always keep blue */
-.status-filter a.btn-all,
-.status-filter a.btn-all:hover,
-.status-filter a.btn-all:focus,
-.status-filter a.btn-all:active,
-.status-filter a.btn-all:visited {
-    background: #0d6efd !important;
-    color: #fff !important;
-    border: 1px solid #0d6efd !important;
-    box-shadow: none !important;
-    filter: none !important;
-    text-decoration: none !important;
+/* Tắt các animation cũ */
+.card-camera .circle::before {
+    animation: none !important;
 }
 
-/* Not Start */
-.status-filter a.btn-notstart,
-.status-filter a.btn-notstart:hover {
-    background: #ff0000 !important;
-    color: #fff !important;
-    border-color: #ff0000 !important;
+/* Mọi camera bất thường có số lượng > 0 */
+.card-camera .circle.abnormal:not(.is-zero)::after,
+.card-camera .circle.covered:not(.is-zero)::after,
+.card-camera .circle.exception:not(.is-zero)::after,
+.card-camera .circle.rotated:not(.is-zero)::after,
+.card-camera .circle.black:not(.is-zero)::after,
+.card-camera .circle.white:not(.is-zero)::after,
+.card-camera .circle.picerr:not(.is-zero)::after {
+    content: '';
+    position: absolute;
+
+    /* Chỉ bao quanh icon hình tròn */
+    width: 25px;
+    height: 25px;
+
+    left: 0;
+    top: 0;
+
+    border-radius: 50%;
+    border: 2px solid rgba(220, 50, 50, 0.65);
+
+    animation: pulse-ring 2s infinite !important;
+    pointer-events: none;
 }
 
-/* Ongoing */
-.status-filter a.btn-ongoing,
-.status-filter a.btn-ongoing:hover {
-    background: #ff9900 !important;
-    color: #fff !important;
-    border-color: #ff9900 !important;
+/* Số lượng > 0: màu đỏ */
+.card-camera .circle.abnormal:not(.is-zero),
+.card-camera .circle.covered:not(.is-zero),
+.card-camera .circle.exception:not(.is-zero),
+.card-camera .circle.rotated:not(.is-zero),
+.card-camera .circle.black:not(.is-zero),
+.card-camera .circle.white:not(.is-zero),
+.card-camera .circle.picerr:not(.is-zero) {
+    color: #ff4d4f !important;
 }
 
-/* Close */
-.status-filter a.btn-status-close,
-.status-filter a.btn-status-close:hover {
-    background: #00b050 !important;
-    color: #fff !important;
-    border-color: #00b050 !important;
+/* Số lượng = 0: không nháy */
+.card-camera .circle.is-zero::after {
+    display: none !important;
 }
 
+.card-camera .circle.is-zero::before {
+    animation: none !important;
+}
 
-3. Kết quả mong muốn
-Nút	Màu sắc
-All	Xanh dương
-Not Start	Đỏ
-Ongoing	Cam
-Close	Xanh lá
-
-Điểm quan trọng: Nút All sẽ luôn giữ màu xanh dương, bất kể bạn đang lọc Not Start, Ongoing hay Close.
-
-Không cần sửa JavaScript hoặc backend Flask.
+.card-camera .circle.is-zero {
+    color: #fff !important;
+    pointer-events: none;
+    cursor: default;
+}
