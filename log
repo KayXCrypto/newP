@@ -1,295 +1,74 @@
+Bạn cần bổ sung các trạng thái `blurred`, `frozen`, `colour`, `contrast`, `noisy` vào nhóm lỗi hình ảnh `picture_error`, đồng thời đảm bảo chúng được tính là camera lỗi trong API Layout.
 
-import psycopg2
-from psycopg2 import sql
-from psycopg2.extras import execute_values
-import sys
-
-sys.stdout.reconfigure(encoding='utf-8')
-sys.stderr.reconfigure(encoding='utf-8')
-
-# =========================================
-# DATABASE CONFIGURATION
-# =========================================
-
-# Database nguồn
-db_source_params = {
-    "database": "network_monitor",
-    "user": "otkanban",
-    "password": "WVN@OTKANBAN",
-    "host": "10.69.22.130",
-    "port": "5432",
-}
-
-# Database đích
-db_dest_params = {
-    "database": "VNCCISQ1",
-    "user": "itdmd",
-    "password": "T_cTe09pVM^Ijyvw",
-    "host": "10.69.20.68",
-    "port": "5433",
-}
-
-source_table_name = "v_camera_status"
-destination_table_name = "itsec_camera_offline"
-
-# =========================================
-# COLUMNS
-# =========================================
-
-columns_for_insert = [
-    "nvr_ip",
-    "nvr_cameraid",
-    "name",
-    "ipaddress",
-    "status",
-    "offlineminute",
-    "offlinetime",
-    "trandate",
-    "updatedate",
-    "remark",
-    "excludecamera",
-    "excludecreatedate",
-    "excludeupdatedate"
-]
-
-# Các trường dùng để xác định bản ghi
-conflict_keys = [
-    "nvr_ip",
-    "nvr_cameraid",
-    "name",
-    "ipaddress"
-]
-
-
-# =========================================
-# MAIN FUNCTION
-# =========================================
-
-def copy_data_between_dbs(
-    source_params,
-    dest_params,
-    src_table,
-    dest_table,
-    columns
-):
-
-    conn_source = None
-    conn_dest = None
-    cur_source = None
-    cur_dest = None
-
-    try:
-
-        # -------------------------------------
-        # 1. CONNECT SOURCE DATABASE
-        # -------------------------------------
-
-        print("Connecting to source database...")
-
-        conn_source = psycopg2.connect(**source_params)
-        cur_source = conn_source.cursor()
-
-        print("Connected to source database successfully.")
-
-        # -------------------------------------
-        # 2. CONNECT DESTINATION DATABASE
-        # -------------------------------------
-
-        print("Connecting to destination database...")
-
-        conn_dest = psycopg2.connect(**dest_params)
-        cur_dest = conn_dest.cursor()
+Mình đề xuất sửa như sau:
 
-        print("Connected to destination database successfully.")
+### **1. Thay đổi BAD_HEALTH_SQL**
 
-        # -------------------------------------
-        # 3. SELECT DATA FROM SOURCE
-        # -------------------------------------
+Thay đoạn:
 
-        print(f"Reading data from {src_table}...")
+```
+// Các trạng thái health bị tính là "lỗi" (phải khớp với layout.js):
+// covered, black, white + bright (quá sáng), moved + colour (lệch màu)
+const BAD_HEALTH_SQL = "('covered','black','white','bright','moved','colour')";
+```
 
-        select_expressions = [
+Bằng:
 
-            sql.Identifier('nvr_ip'),
+```
+// Các trạng thái health được tính là lỗi hình ảnh (picture_error)
+const PICTURE_ERROR_HEALTH_SQL =
+    "('covered','black','white','bright','moved','blurred','frozen','colour','contrast','noisy')";
 
-            sql.SQL('{} AS {}').format(
-                sql.Identifier('channel'),
-                sql.Identifier('nvr_cameraid')
-            ),
+// Các trạng thái health được tính là lỗi
+const BAD_HEALTH_SQL = PICTURE_ERROR_HEALTH_SQL;
+```
 
-            sql.SQL('{} AS {}').format(
-                sql.Identifier('camera_name'),
-                sql.Identifier('name')
-            ),
-
-            sql.SQL('{} AS {}').format(
-                sql.Identifier('camera_ip'),
-                sql.Identifier('ipaddress')
-            ),
-
-            # Camera status mapping
-            sql.SQL("""
-                CASE
-                    WHEN status = 'ok' THEN 1
-                    WHEN status = 'offline' THEN 0
-                    WHEN status IN ('covered', 'suspect') THEN 2
-                    WHEN status = 'moved' THEN 3
-                    WHEN status = 'no_night_vision' THEN 4
-                    WHEN status = 'bright' THEN 5
-                    ELSE 6
-                END AS status
-            """),
+### **2. Phân loại trạng thái picture_error trong SQL**
 
-            sql.SQL("NULL AS offlineminute"),
+Trong `camerasCte(t)`, tìm đoạn:
 
-            sql.SQL("NULL AS offlinetime"),
+```
+(ARRAY_AGG(health ORDER BY (health NOT IN ('','ok')) DESC, nvr_ip, channel_id))[1] AS health,
+```
 
-            sql.SQL('{} AS {}').format(
-                sql.Identifier('last_checked'),
-                sql.Identifier('trandate')
-            ),
+Giữ nguyên đoạn này vì nó đã lấy trạng thái health ưu tiên lỗi.
 
-            sql.SQL("NOW() AS updatedate"),
+### **3. Sửa điều kiện thống kê camera lỗi**
 
-            sql.SQL("'' AS remark"),
+Trong `/maps`, đoạn:
 
-            sql.SQL("'' AS excludecamera"),
+```
+COUNT(k.id) FILTER (WHERE k.camera_key IS NOT NULL
+                      AND (COALESCE(cams.status,'missing') = 'offline'
+                           OR COALESCE(cams.health,'') IN ${BAD_HEALTH_SQL})) AS not_online
+```
 
-            sql.SQL("NULL AS excludecreatedate"),
+Giữ nguyên. Vì `BAD_HEALTH_SQL` đã được cập nhật nên các trạng thái mới sẽ tự động được tính vào `not_online`.
 
-            sql.SQL("NULL AS excludeupdatedate")
-        ]
+### **4. Kết quả phân loại**
 
-        select_query = sql.SQL(
-            "SELECT {} FROM {}"
-        ).format(
-            sql.SQL(', ').join(select_expressions),
-            sql.Identifier(src_table)
-        )
+| Health state | Phân loại     |
+| ------------ | ------------- |
+| covered      | picture_error |
+| black        | picture_error |
+| white        | picture_error |
+| bright       | picture_error |
+| moved        | picture_error |
+| blurred      | picture_error |
+| frozen       | picture_error |
+| colour       | picture_error |
+| contrast     | picture_error |
+| noisy        | picture_error |
+| ok           | Bình thường   |
 
-        cur_source.execute(select_query)
+**Lưu ý quan trọng:** Code hiện tại mới tính những trạng thái này vào `not_online`, nhưng API vẫn trả về `health` là trạng thái gốc (`blurred`, `frozen`, `colour`...). Nếu frontend `layout.js` cần nhận trực tiếp trạng thái `picture_error`, bạn nên chuẩn hóa thêm ở SQL:
 
-        rows = cur_source.fetchall()
+```
+CASE
+    WHEN LOWER(COALESCE(health,'')) IN ${PICTURE_ERROR_HEALTH_SQL}
+    THEN 'picture_error'
+    ELSE health
+END
+```
 
-        print(f"Retrieved {len(rows)} records from source.")
-
-        if not rows:
-            print("No data to process.")
-            return
-
-        # -------------------------------------
-        # 4. BUILD UPSERT QUERY
-        # -------------------------------------
-
-        print("Preparing UPSERT query...")
-
-        insert_columns = sql.SQL(', ').join(
-            map(sql.Identifier, columns)
-        )
-
-        placeholders = sql.SQL(', ').join(
-            sql.Placeholder() * len(columns)
-        )
-
-        conflict_columns = sql.SQL(', ').join(
-            map(sql.Identifier, conflict_keys)
-        )
-
-        # Chỉ UPDATE 3 trường này khi key đã tồn tại
-        update_columns = [
-            "status",
-            "trandate",
-            "updatedate"
-        ]
-
-        update_set = sql.SQL(', ').join([
-            sql.SQL("{} = EXCLUDED.{}").format(
-                sql.Identifier(col),
-                sql.Identifier(col)
-            )
-            for col in update_columns
-        ])
-
-        upsert_query = sql.SQL("""
-            INSERT INTO {} ({})
-            VALUES ({})
-            ON CONFLICT ({})
-            DO UPDATE SET {}
-        """).format(
-            sql.Identifier(dest_table),
-            insert_columns,
-            placeholders,
-            conflict_columns,
-            update_set
-        )
-
-        # -------------------------------------
-        # 5. EXECUTE UPSERT
-        # -------------------------------------
-
-        print(f"Upserting {len(rows)} records...")
-
-        cur_dest.executemany(upsert_query, rows)
-
-        affected_rows = cur_dest.rowcount
-
-        # -------------------------------------
-        # 6. COMMIT
-        # -------------------------------------
-
-        conn_dest.commit()
-
-        print("----------------------------------------")
-        print("UPSERT COMPLETED SUCCESSFULLY")
-        print(f"Source records : {len(rows)}")
-        print(f"Affected rows  : {affected_rows}")
-        print("----------------------------------------")
-
-    except psycopg2.OperationalError as e:
-
-        print(f"Database connection error: {e}")
-
-    except psycopg2.Error as e:
-
-        print(f"Database error: {e}")
-
-        if conn_dest:
-            conn_dest.rollback()
-
-    except Exception as e:
-
-        print(f"Unexpected error: {e}")
-
-        if conn_dest:
-            conn_dest.rollback()
-
-    finally:
-
-        if cur_source:
-            cur_source.close()
-
-        if conn_source:
-            conn_source.close()
-            print("Source connection closed.")
-
-        if cur_dest:
-            cur_dest.close()
-
-        if conn_dest:
-            conn_dest.close()
-            print("Destination connection closed.")
-
-
-# =========================================
-# RUN
-# =========================================
-
-if __name__ == "__main__":
-
-    copy_data_between_dbs(
-        db_source_params,
-        db_dest_params,
-        source_table_name,
-        destination_table_name,
-        columns_for_insert
-    )
+Tuy nhiên, mình khuyên nên giữ `health` gốc và bổ sung một trường riêng `health_category = 'picture_error'`. Như vậy frontend vẫn có thể hiển thị chính xác nguyên nhân lỗi, đồng thời dễ dàng gom nhóm các lỗi hình ảnh để hiển thị icon `LG_FX.picerr`.
