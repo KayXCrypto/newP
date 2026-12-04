@@ -1,179 +1,39 @@
-Trong `layout.js`, hiện tại các trạng thái `blurred`, `frozen`, `colour`, `contrast`, `noisy` đang bị phân loại không thống nhất: một số nằm trong `HEALTH_WARN`, một số nằm trong `HEALTH_BAD`, nhưng chưa được gom chung thành `picture_error`.
+Nguyên nhân có thể nằm ở **logic phân loại trạng thái và logic tô màu icon trong&#x20;**`layout.js`. Camera có `health = 'ok'` nhưng vẫn hiển thị màu xám nếu thuộc một trong các trường hợp sau:
 
-Mục tiêu sửa:
+1. `category(m)`**&#x20;không nhận diện được&#x20;**`ok`: Hàm trả về `other` thay vì `normal`.
+2. `drawAll()`**&#x20;tô màu theo&#x20;**`cat`**&#x20;hoặc&#x20;**`status`**&#x20;khác**: Dù `health = ok`, camera vẫn có thể bị áp dụng CSS màu xám nếu `cat` là `other`, `suspect` hoặc trạng thái mặc định.
+3. **Dữ liệu có khoảng trắng hoặc khác chữ hoa/thường**: Ví dụ `OK`, `ok `, ` Ok`.
+4. **CSS ghi đè màu icon**: Class mặc định hoặc class `other` có thể đang đặt màu xám.
 
-- `blurred`, `frozen`, `colour`, `contrast`, `noisy` → cùng nhóm `picture_error`.
-- Hiển thị icon `LG_FX.picerr` cho tất cả các lỗi này.
-- Hiển thị nhãn `Lỗi hình ảnh` trong thông tin camera.
-- Đếm vào tổng camera lỗi và nút chuyển camera lỗi.
-- Giữ nguyên các nhóm riêng: Offline, Covered, Black, White, Rotated.
-- Giữ nguyên nguyên nhân lỗi gốc để người dùng vẫn biết camera bị mờ, đứng hình, lệch màu hay nhiễu.
+### **Cách sửa đề xuất**
 
-### **1. Sửa HEALTH_BAD và HEALTH_WARN**
-
-Thay toàn bộ hai biến hiện tại bằng:
+Trong `layout.js`, chuẩn hóa trạng thái trước khi phân loại:
 
 ```
-var HEALTH_BAD = {
-  offline: 1,
-  black: 1,
-  covered: 1,
-  frozen: 1,
-  noir: 1,
-  picture_error: 1,
-
-  // Các lỗi hình ảnh
-  blurred: 1,
-  colour: 1,
-  contrast: 1,
-  noisy: 1
-};
-
-var HEALTH_WARN = {
-  moved: 1,
-  bright: 1,
-  bwday: 1,
-  suspect: 1
-};
+function getHealth(m) {
+    return String(m.health || '').trim().toLowerCase();
+}
 ```
 
-### **2. Sửa nhóm ROTATED_HEALTH**
-
-Thay:
-
-```
-var ROTATED_HEALTH = { moved: 1, colour: 1 };
-```
-
-Bằng:
-
-```
-var ROTATED_HEALTH = {
-  moved: 1
-};
-```
-
-`colour` không còn thuộc nhóm Rotated.
-
-### **3. Sửa hàm category(m)**
-
-Đây là phần quan trọng nhất. Thay toàn bộ hàm `category(m)` bằng:
+Trong hàm `category(m)`, xử lý `ok` trước các điều kiện khác:
 
 ```
 function category(m) {
-  if (m.planned) return 'planned';
+    const h = getHealth(m);
 
-  if (m.status === 'offline')
-    return 'offline';
+    if (h === 'ok' || h === 'normal' || h === 'online') {
+        return 'normal';
+    }
 
-  var health = String(m.health || '').trim().toLowerCase();
+    if (['blurred', 'frozen', 'colour', 'contrast', 'noisy', 'picture_error'].includes(h)) {
+        return 'picture_error';
+    }
 
-  // Nhóm lỗi hình ảnh: Picture Error
-  var PICTURE_ERROR = {
-    blurred: 1,
-    frozen: 1,
-    colour: 1,
-    contrast: 1,
-    noisy: 1
-  };
-
-  if (PICTURE_ERROR[health] || health === 'picture_error')
-    return 'picture_error';
-
-  if (health === 'covered' || health === 'suspect')
-    return 'covered';
-
-  if (BLACK_HEALTH[health])
-    return 'black';
-
-  if (WHITE_HEALTH[health])
-    return 'white';
-
-  if (ROTATED_HEALTH[health])
-    return 'rotated';
-
-  if (isCustoms(m))
-    return 'customs';
-
-  if (m.status === 'online')
-    return 'normal';
-
-  return 'other';
+    // Giữ các điều kiện phân loại hiện tại ở phía dưới
+    // ...
 }
 ```
 
-### **4. Sửa hàm healthProblem(m)**
+**Lưu ý:** Đây là phần xử lý phân loại; cần kiểm tra thêm đoạn `drawAll()` và CSS để chắc chắn `normal` được tô màu xanh.
 
-Đảm bảo nhận diện được cả trạng thái chữ hoa/chữ thường:
-
-```
-function healthProblem(m) {
-  if (m.planned) return '';
-
-  var health = String(m.health || '').trim().toLowerCase();
-
-  return (HEALTH_BAD[health] || HEALTH_WARN[health])
-    ? health
-    : '';
-}
-```
-
-### **5. Sửa BAD_CATS**
-
-Giữ cấu trúc nhưng bổ sung rõ nhóm Picture Error:
-
-```
-var BAD_CATS = {
-  offline: 1,
-  covered: 1,
-  black: 1,
-  white: 1,
-  rotated: 1,
-  picture_error: 1
-};
-```
-
-### **6. Kết quả hiển thị icon**
-
-Vì code `drawAll()` của bạn đã có sẵn:
-
-```
-(m.cat === 'picture_error' ? ' picerr' : '')
-```
-
-Và:
-
-```
-(m.cat === 'picture_error' ? LG_FX.picerr : '')
-```
-
-Nên không cần sửa phần SVG `LG_FX.picerr`.
-
-**Kết quả phân loại sau khi sửa**
-
-**Picture Error**
-
-Sử dụng chung icon LG_FX.picerr
-
-5 lỗi
-
-| Health gốc | Nhóm hiển thị |
-| ---------- | ------------- |
-| blurred    | picture_error |
-| frozen     | picture_error |
-| colour     | picture_error |
-| contrast   | picture_error |
-| noisy      | picture_error |
-
-**Các nhóm khác giữ nguyên**
-
-- Offline → LG_FX.off
-- Covered → LG_FX.cov
-- Moved → LG_FX.rot
-- Black → Black
-- White / Bright → White
-- Bình thường → Normal
-
-**Lưu ý:** API `layoutApi.js` cũng cần cập nhật `BAD_HEALTH_SQL` để bao gồm đủ 5 trạng thái trên. Nếu không, số lượng camera lỗi ở danh sách mặt bằng `/maps` có thể không đồng nhất với số lượng camera lỗi mà `layout.js` tính toán từ markers.
-
-Với các thay đổi này, cả 5 trạng thái sẽ được gom thành một nhóm Picture Error, dùng chung icon `LG_FX.picerr`, nhưng khi mở thông tin camera vẫn hiển thị đúng nguyên nhân gốc như `Blurred`, `Frozen`, `Colour`, `Contrast` hoặc `Noisy`.
+Bạn gửi lại file `layout.js` đang sử dụng (đặc biệt là các hàm `category()`, `drawAll()` và CSS liên quan đến `.normal`, `.other`), tôi sẽ chỉnh chính xác để camera `ok` luôn hiển thị màu bình thường, còn 5 trạng thái `blurred`, `frozen`, `colour`, `contrast`, `noisy` hiển thị icon `LG_FX.picerr`.
