@@ -15,7 +15,7 @@ const CUSTOMS_TAG = 'HQVN';
 const BAD_HEALTH_SQL = "('covered','black','white','bright','moved','colour')";
 
 const DEFAULT_UPDATED_SQL =
-    "select TO_CHAR(max(updatedate), 'YYYY-MM-DD HH24:MI:SS') as updatedate from itsec_camera_offline";
+    "select TO_CHAR(max(updatedate), 'YYYY-MM-DD HH24:MI:SS') as updatedate from itsec_camera_offline_test";
 
 // Nhiều mức truy vấn: nếu DB thiếu cột/bảng phụ thì tự hạ mức
 const TIERS = [
