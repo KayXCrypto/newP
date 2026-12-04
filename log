@@ -1,39 +1,25 @@
-Nguyên nhân có thể nằm ở **logic phân loại trạng thái và logic tô màu icon trong&#x20;**`layout.js`. Camera có `health = 'ok'` nhưng vẫn hiển thị màu xám nếu thuộc một trong các trường hợp sau:
-
-1. `category(m)`**&#x20;không nhận diện được&#x20;**`ok`: Hàm trả về `other` thay vì `normal`.
-2. `drawAll()`**&#x20;tô màu theo&#x20;**`cat`**&#x20;hoặc&#x20;**`status`**&#x20;khác**: Dù `health = ok`, camera vẫn có thể bị áp dụng CSS màu xám nếu `cat` là `other`, `suspect` hoặc trạng thái mặc định.
-3. **Dữ liệu có khoảng trắng hoặc khác chữ hoa/thường**: Ví dụ `OK`, `ok `, ` Ok`.
-4. **CSS ghi đè màu icon**: Class mặc định hoặc class `other` có thể đang đặt màu xám.
-
-### **Cách sửa đề xuất**
-
-Trong `layout.js`, chuẩn hóa trạng thái trước khi phân loại:
-
-```
-function getHealth(m) {
-    return String(m.health || '').trim().toLowerCase();
-}
-```
-
-Trong hàm `category(m)`, xử lý `ok` trước các điều kiện khác:
-
-```
-function category(m) {
-    const h = getHealth(m);
-
-    if (h === 'ok' || h === 'normal' || h === 'online') {
-        return 'normal';
-    }
-
-    if (['blurred', 'frozen', 'colour', 'contrast', 'noisy', 'picture_error'].includes(h)) {
-        return 'picture_error';
-    }
-
-    // Giữ các điều kiện phân loại hiện tại ở phía dưới
-    // ...
-}
-```
-
-**Lưu ý:** Đây là phần xử lý phân loại; cần kiểm tra thêm đoạn `drawAll()` và CSS để chắc chắn `normal` được tô màu xanh.
-
-Bạn gửi lại file `layout.js` đang sử dụng (đặc biệt là các hàm `category()`, `drawAll()` và CSS liên quan đến `.normal`, `.other`), tôi sẽ chỉnh chính xác để camera `ok` luôn hiển thị màu bình thường, còn 5 trạng thái `blurred`, `frozen`, `colour`, `contrast`, `noisy` hiển thị icon `LG_FX.picerr`.
+<div class="dashboard-logo">
+                <svg viewBox="0 0 311.5 64.9" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <polygon
+                        points="4.6,14.6 19.2,14.6 28.2,42.3 28.3,42.3 35.9,14.6 50.8,14.6 59,42.3 59.2,42.3 67.5,14.6 81.3,14.6 65.6,58.8 52.1,58.8 42.9,29.4 42.7,29.4 34.5,58.8 20.8,58.8"
+                        fill="currentColor"></polygon>
+                    <rect x="84.2" y="3.5" width="14.5" height="11.1" fill="currentColor"></rect>
+                    <rect x="84.2" y="14.6" width="14.5" height="44.2" fill="#A1CC56"></rect>
+                    <path
+                        d="M129.8 27.6C127.8 25.1 125.2 23.9 121.9 23.9C119.6 23.9 116.9 24.9 116.9 27.5C116.9 34.1 139.9 28.5 139.9 45.3C139.9 56.6 129 59.9 119.5 59.9C113.3 59.9 106.5 58.4 102.1 53.9L110.4 44.7C112.9 47.8 116 49.5 120 49.5C123.1 49.5 126.2 48.7 126.2 46.3C126.2 39.2 103.2 45.2 103.2 28.4C103.2 18 112.5 13.5 121.8 13.5C127.6 13.5 134.1 15 138.2 19.3L129.8 27.6Z"
+                        fill="currentColor"></path>
+                    <path
+                        d="M173.4 25.5H161.4V40.2C161.4 44.9 161.9 48.4 167.9 48.4C169.4 48.4 172.3 48.2 173.5 47.1V58.5C170.5 59.6 167.1 59.9 163.9 59.9C154.8 59.9 147.8 56.2 147.8 46.5V25.5H139.1V14.6H147.8V3.5H161.5V14.6H173.5V25.5H173.4Z"
+                        fill="currentColor"></path>
+                    <path
+                        d="M178.2 14.6H191.9V21.7H192.1C195 16.3 198.8 13.5 204.8 13.5C206.3 13.5 208.1 13.6 209.3 14V26.5C207.4 26 205.5 25.6 203.5 25.6C193.1 25.6 191.8 31.6 191.8 40.4V58.9H178.1V14.6H178.2Z"
+                        fill="currentColor"></path>
+                    <path
+                        d="M221.5 36.7C221.5 30.1 225.6 25.5 232.4 25.5C239.2 25.5 243.3 30.1 243.3 36.7C243.3 43.3 239.2 47.9 232.4 47.9C225.6 47.9 221.5 43.3 221.5 36.7ZM207.8 36.7C207.8 50.8 218.7 59.9 232.4 59.9C246.1 59.9 257 50.8 257 36.7C257 22.6 246.1 13.5 232.4 13.5C218.7 13.5 207.8 22.6 207.8 36.7Z"
+                        fill="currentColor"></path>
+                    <path
+                        d="M260.8 14.6H273.9V20.6H274.1C275.9 17.1 280.4 13.5 287 13.5C300.8 13.5 303.4 22.6 303.4 34.4V58.8H289.7V37.1C289.7 32 289.6 25.4 282.6 25.4C275.5 25.4 274.4 31 274.4 36.7V58.7H260.7V14.6H260.8Z"
+                        fill="currentColor"></path>
+                </svg>
+            </div>
+116A8A
