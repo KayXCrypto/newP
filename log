@@ -1,41 +1,619 @@
-Tôi kiểm tra lại CSS trong file của bạn: có một nguyên nhân khác cần xử lý. Nhiều khả năng các nút đang dùng chung trạng thái `active` của Bootstrap (`.btn:active`, `.btn:focus` hoặc `.active`), nên khi nhấn Not Start, Ongoing hoặc Close, nút All cũng bị ảnh hưởng bởi CSS hoặc JavaScript quản lý trạng thái.
+<!DOCTYPE html>
+<html lang="en">
 
-Cách xử lý chắc chắn hơn là **tách trạng thái màu của từng nút**, không để trạng thái nhấn của nút khác tác động đến All.
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Camera Offline Record</title>
+    <!-- <link rel="icon" type="image/png" href="{{ url_for('static', filename='OT4.png') }}?v=1">-->
 
-Tôi thấy trong file gốc có lỗi cụ thể ở đoạn này:
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap.min.css') }}">
 
-```
-.status-filter .btn-all:hover {
-    filter:brightness(0.95);
-    background:#f8f9fa;
-    color:#fff;
-    border-color:#f8f9fa;
-}
-```
+    <link rel="stylesheet" href="{{ url_for('static', filename='fontawesome/css/all.min.css') }}">
 
-Bạn hãy xóa đoạn trên và thêm CSS sau vào **cuối cùng của file CSS**, sau tất cả các CSS Bootstrap tùy chỉnh:
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 
-```
-/* FIX: ALL BUTTON ALWAYS BLUE */
-.status-filter .btn-all,
-.status-filter .btn-all:hover,
-.status-filter .btn-all:focus,
-.status-filter .btn-all:active,
-.status-filter .btn-all.active,
-.status-filter .btn-all:focus-visible {
-    background-color: #0d6efd !important;
-    color: #ffffff !important;
-    border: 1px solid #0d6efd !important;
-    box-shadow: none !important;
-    filter: none !important;
-    outline: none !important;
-}
+    <style>
+        .status-filter { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+        /* Embedded in the dashboard popup: compact, table scrolls inside the frame */
+        body.embed .container-fluid { padding-top: 8px !important; }
+        body.embed .table-container { overflow: auto; max-height: calc(100vh - 90px); }
+        .login-error { color: #dc3545; font-size: 13px; min-height: 18px; margin-top: 8px; }
+    </style>
+</head>
 
-/* Không cho trạng thái nút khác ảnh hưởng đến ALL */
-.status-filter .btn:not(.btn-all):focus,
-.status-filter .btn:not(.btn-all):active {
-    box-shadow: none;
-}
-```
+<body class="{{ 'embed' if embed else '' }}">
+    <!-- Main -->
+    <div class="container-fluid pt-3">
 
-**Lưu ý:** Nếu vẫn xảy ra, tôi cần xem thêm file `camera_offline_record.html`, đặc biệt phần HTML chứa 4 nút All, Not Start, Ongoing, Close và JavaScript xử lý sự kiện click. File hiện tại bạn gửi chưa có phần HTML/JavaScript đó, nên chưa thể xác định liệu JavaScript có đang thay đổi class `active` của nút All hay không.
+        {% if not embed %}
+        <h1 id="page-title">{{ table_title }}</h1>
+        {% endif %}
+        <div class="card-panel">
+
+            <div id="messageBox"></div>
+            
+
+            {# Status filter (counts come from the DB) #}
+            {% set base = '?embed=1&' if embed else '?' %}
+            <div class="status-filter">
+                
+                <a class="btn btn-sm {{ 'btn-primary' if status == 'all' else 'btn-outline-primary' }}"
+                    href="{{ base }}status=all">
+                    All <span class="badge bg-light text-dark">{{ counts_total }}</span>
+                </a>
+                {% for s in statuses %}
+                <a class="btn btn-sm
+                   {% if s == 'Not Start' %}
+                      btn-notstart
+                   {% elif s in ['Ongoing','On-going'] %}
+                      btn-ongoing
+                   {% elif s == 'Close' %}
+                      btn-status-close
+                   {% else %}
+                      btn-all
+                   {% endif %}
+                   {{ 'active-filter' if status == s else '' }}"
+                   href="{{ base }}status={{ s | urlencode }}">
+                
+                    {{ s }}
+                
+                    <span class="badge bg-light text-dark">
+                        {{ counts[s] }}
+                    </span>
+                </a>
+                
+                {% endfor %}
+                <a href="{{ url_for('export_camera_offline') }}"
+                 class="btn btn-success export-btn">
+                  <i class="fa fa-file-excel"></i>
+                  Export Excel
+              </a>
+            </div>
+            <hr>
+
+            <div class="table-container">
+
+                <table id="dataTable" class="table table-hover custom-table">
+
+                    <thead>
+
+                        <tr>
+                            <th class="id-col">
+                                ID
+                            </th>
+                            {% for col in columns %}
+                            <th>
+                                {{ column_labels.get(col, col) }}
+                                <i class="fa-solid fa-sort sort-icon"></i>
+                            </th>
+                            {% endfor %}
+
+                            <th class="action-col">Action</th>
+
+                        </tr>
+
+                    </thead>
+
+
+                    <tbody>
+
+                        {% for row in rows %}
+
+                        <tr>
+                            <td class="id-col">
+                                {{ loop.index }}
+                            </td>
+                            {% for cell in row %}
+                            <td {% if columns[loop.index0]=='process_status' %} class="
+                                {% if cell == 'Not Start' %}status-notstart
+                                {% elif cell in ['Ongoing','On-going'] %}status-ongoing
+                                {% elif cell == 'Close' %}status-close
+                                {% endif %}
+                                " {% endif %}>
+                                {% if cell not in ['NaT', 'None', 'NULL', 'nan'] %}
+                                {{ cell }}
+                                {% endif %}
+                            </td>
+                            {% endfor %}
+
+                            <td class="action-col">
+                                <button class="btn btn-sm btn-warning btnEditRow" title="Edit">
+                                    <i class="fa fa-pen"></i>
+                                </button>
+                            </td>
+
+                        </tr>
+
+                        {% endfor %}
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </div>
+
+        <script src="{{ url_for('static', filename='js/jquery-3.7.1.min.js') }}"></script>
+
+        <script src="{{ url_for('static', filename='js/bootstrap.bundle.min.js') }}"></script>
+
+        <script src="{{ url_for('static', filename='js/jquery.dataTables.min.js') }}"></script>
+
+        <script src="{{ url_for('static', filename='js/dataTables.bootstrap5.min.js') }}"></script>
+        <script src="{{ url_for('static', filename='js/xlsx.full.min.js') }}"></script>
+
+        <script>
+            // ===== Login (shared LDAP with the dashboard) =====
+            var LOGGED_IN = {{ 'true' if logged_in else 'false' }};
+            var CURRENT_USER = {{ (user or '') | tojson }};   // employee id of the logged-in user
+            var AUTH_TOKEN = '';
+            // Token + user are kept in sessionStorage so they survive page reloads (cookie-independent login)
+            try {
+                AUTH_TOKEN = sessionStorage.getItem('pr_token') || '';
+                if (!CURRENT_USER) CURRENT_USER = sessionStorage.getItem('pr_user') || '';
+            } catch (e) { /* storage not available */ }
+            if (AUTH_TOKEN) LOGGED_IN = true;
+
+            function saveAuth(token, user) {
+                AUTH_TOKEN = token || '';
+                try {
+                    sessionStorage.setItem('pr_token', AUTH_TOKEN);
+                    sessionStorage.setItem('pr_user', user || '');
+                } catch (e) { /* ignore */ }
+            }
+            function clearAuth() {
+                AUTH_TOKEN = '';
+                CURRENT_USER = '';
+                LOGGED_IN = false;
+                try {
+                    sessionStorage.removeItem('pr_token');
+                    sessionStorage.removeItem('pr_user');
+                } catch (e) { /* ignore */ }
+            }
+            var URL_LOGIN = "{{ url_for('api_login') }}";
+            var URL_LOGOUT = "{{ url_for('api_logout') }}";
+            var URL_EDIT = "{{ url_for('edit_camera_offline') }}";
+            var pendingAfterLogin = null;
+
+            function notifyParent(type) {
+                if (window.parent && window.parent !== window) {
+                    window.parent.postMessage({ type: type }, '*');
+                }
+            }
+
+            // Dashboard closes the popup -> log out
+            window.addEventListener('message', function (e) {
+                if (e.data && e.data.type === 'logout') {
+                    fetch(URL_LOGOUT, { method: 'POST', credentials: 'same-origin' });
+                    clearAuth();
+                }
+            });
+
+            function cleanupModal() {
+                document.querySelectorAll(".modal-backdrop").forEach(el => el.remove());
+                if (!document.querySelector(".modal.show")) {
+                    document.body.classList.remove("modal-open");
+                    document.body.style = "";
+                }
+            }
+
+            function requireLogin(cb) {
+                if (LOGGED_IN) { cb(); return; }
+                pendingAfterLogin = cb;
+                document.getElementById("loginUser").value = "";
+                document.getElementById("loginPass").value = "";
+                document.getElementById("loginError").textContent = "";
+                bootstrap.Modal.getOrCreateInstance(document.getElementById("loginModal")).show();
+                setTimeout(function () { document.getElementById("loginUser").focus(); }, 300);
+            }
+
+            async function submitLogin() {
+                const username = document.getElementById("loginUser").value.trim();
+                const password = document.getElementById("loginPass").value;
+                const errEl = document.getElementById("loginError");
+                const btn = document.getElementById("btnLoginSubmit");
+
+                if (!username || !password) {
+                    errEl.textContent = "Please fill username | password";
+                    return;
+                }
+
+                btn.disabled = true;
+                errEl.textContent = "";
+                try {
+                    const response = await fetch(URL_LOGIN, {
+                        method: "POST",
+                        credentials: "same-origin",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ username: username, password: password })
+                    });
+                    const result = await response.json();
+
+                    if (response.ok && result.success) {
+                        LOGGED_IN = true;
+                        CURRENT_USER = result.username || username;
+                        saveAuth(result.token || '', CURRENT_USER);
+                        const modalEl = document.getElementById("loginModal");
+                        // Wait until the login box is fully closed before opening the edit form
+                        modalEl.addEventListener("hidden.bs.modal", function once() {
+                            modalEl.removeEventListener("hidden.bs.modal", once);
+                            cleanupModal();
+                            const cb = pendingAfterLogin;
+                            pendingAfterLogin = null;
+                            if (cb) cb();
+                        });
+                        bootstrap.Modal.getInstance(modalEl).hide();
+                    } else {
+                        errEl.textContent = result.message || "Login failed!";
+                        document.getElementById("loginPass").value = "";
+                        document.getElementById("loginPass").focus();
+                    }
+                } catch (err) {
+                    errEl.textContent = "Connect Server Error!";
+                } finally {
+                    btn.disabled = false;
+                }
+            }
+
+            document.addEventListener("DOMContentLoaded", function () {
+                document.getElementById("btnLoginSubmit").addEventListener("click", submitLogin);
+                document.getElementById("loginPass").addEventListener("keydown", function (e) {
+                    if (e.key === "Enter") submitLogin();
+                });
+            });
+        </script>
+
+        <script>
+
+            document.addEventListener("DOMContentLoaded", function () {
+                function showMessage(message, type) {
+
+                    const msgBox =
+                        document.getElementById("messageBox");
+
+                    msgBox.innerHTML = `
+        <div class="alert alert-${type} alert-dismissible fade show"
+             role="alert">
+
+            ${message}
+
+            <button
+                type="button"
+                class="btn-close"
+                data-bs-dismiss="alert">
+            </button>
+
+        </div>
+    `;
+
+                    setTimeout(() => {
+
+                        msgBox.innerHTML = "";
+
+                    }, 30000);
+
+                }
+                // EDIT
+
+                let modalMode = "edit";
+
+                function openEditModal(tr) {
+                    modalMode = "edit";
+                    window.oldExceptionType = "";
+                    document.querySelector(
+                        "#editModal .modal-title"
+                    ).innerText = "Edit Record";
+
+                    document.getElementById(
+                        "btnModalSave"
+                    ).innerText = "Update";
+                    const modalEl = document.getElementById("editModal");
+                    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+                    modal.show();
+
+                    const cells = $(tr).find("td");
+
+                    document
+                        .querySelectorAll("#editModal .modal-field")
+                        .forEach(field => {
+
+                            const idx = parseInt(field.dataset.column) + 1;
+
+                            if (cells[idx]) {
+
+                                let value = cells[idx].innerText.trim();
+
+                                if (
+                                    value === "None" ||
+                                    value === "NULL" ||
+                                    value === "null" ||
+                                    value === "NaT"
+                                ) {
+                                    value = "";
+                                }
+
+                                field.value = value;
+
+                                if (field.tagName === "SELECT") {
+                                    $(field).val(value).trigger("change");
+                                }
+                            }
+                        });
+
+                    // Auto fill process_user = employee id of the logged-in user (saved on Update)
+                    const puField = document.querySelector('#editModal .modal-field[data-name="process_user"]');
+                    if (puField) puField.value = CURRENT_USER;
+                }
+
+                // Click edit -> must log in first
+                $(document).on(
+                    "click",
+                    ".btnEditRow",
+                    function () {
+                        const tr = $(this).closest("tr")[0];
+                        requireLogin(function () { openEditModal(tr); });
+                    }
+                );
+                document.getElementById("editModal")
+                    .addEventListener(
+                        "hidden.bs.modal",
+                        function () {
+
+                            document
+                                .querySelectorAll(".modal-backdrop")
+                                .forEach(el => el.remove());
+
+                            document.body.classList.remove("modal-open");
+
+                            document.body.style = "";
+                        }
+                    );
+                // Reason "Other (please explain in Remark)" -> Process Remark is required
+                const REASON_OTHER = "\u5176\u5b83(\u8bf7\u5728Remark\u5907\u6ce8)";
+
+                async function postEdit(payload) {
+                    const response = await fetch(URL_EDIT, {
+                        method: "POST",
+                        credentials: "same-origin",
+                        headers: {
+                            "Content-Type": "application/json",
+                            "X-Auth-Token": AUTH_TOKEN
+                        },
+                        body: JSON.stringify(payload)
+                    });
+                    let result = {};
+                    try { result = await response.json(); } catch (e) { /* response is not JSON */ }
+                    return { status: response.status, result: result };
+                }
+
+                function finishUpdate(res) {
+                    if (res.result && res.result.success) {
+                        alert("Update Success");
+                        notifyParent("process-updated");
+                        const inst = bootstrap.Modal.getInstance(document.getElementById("editModal"));
+                        if (inst) inst.hide();
+                        location.reload();
+                    } else {
+                        alert((res.result && res.result.message) || ("Update failed (HTTP " + res.status + ")"));
+                    }
+                }
+
+                document.getElementById("btnModalSave")
+                    ?.addEventListener("click", async function () {
+
+                        const data = {};
+
+                        document
+                            .querySelectorAll("#editModal .modal-field")
+                            .forEach(input => {
+
+                                data[input.dataset.name] = input.value;
+
+                            });
+
+                        if (!data.nvr_ip || !data.nvr_cameraid) {
+
+                            alert("Invalid Record");
+                            return;
+
+                        }
+                        if (!data.process_reason || data.process_reason.trim() === "") {
+
+                            alert("Process Reason is required.");
+                            return;
+
+                        }
+                        if (
+                            data.process_reason === REASON_OTHER
+                            &&
+                            (!data.process_remark || data.process_remark.trim() === "")
+                        ) {
+
+                            alert("Process Remark is required.");
+                            return;
+
+                        }
+
+                        const res = await postEdit(data);
+
+                        if (res.status === 401) {
+                            // Login expired (or server did not accept the token): log in again, then retry once
+                            const payload = Object.assign({}, data);
+                            const inst = bootstrap.Modal.getInstance(document.getElementById("editModal"));
+                            if (inst) inst.hide();
+                            clearAuth();
+                            requireLogin(async function () {
+                                payload.process_user = CURRENT_USER;
+                                finishUpdate(await postEdit(payload));
+                            });
+                            return;
+                        }
+
+                        finishUpdate(res);
+
+                    });
+
+            });
+
+        </script>
+        <script>
+
+            $(document).ready(function () {
+
+                document
+                    .querySelectorAll('[data-bs-toggle="tooltip"]')
+                    .forEach(el => {
+                        bootstrap.Tooltip.getOrCreateInstance(el);
+                    });
+
+                $('#dataTable').on('draw.dt', function () {
+
+                    document
+                        .querySelectorAll('[data-bs-toggle="tooltip"]')
+                        .forEach(el => {
+
+                            bootstrap.Tooltip.getOrCreateInstance(el);
+
+                        });
+
+                });
+
+            });
+
+        </script>
+
+        <!-- Login Modal (LDAP login, shared with the dashboard) -->
+        <div class="modal fade" id="loginModal" tabindex="-1">
+            <div class="modal-dialog modal-dialog-centered" style="max-width:360px;">
+                <div class="modal-content">
+                    <div class="modal-header bg-primary text-white">
+                        <h5 class="modal-title">&#128274; Login</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label" for="loginUser">Username</label>
+                            <input type="text" id="loginUser" class="form-control" autocomplete="username">
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label" for="loginPass">Password</label>
+                            <input type="password" id="loginPass" class="form-control" autocomplete="current-password">
+                        </div>
+                        <div id="loginError" class="login-error"></div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="button" id="btnLoginSubmit" class="btn btn-primary">Login</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal fade" id="editModal" tabindex="-1">
+
+            <div class="modal-dialog modal-lg modal-dialog-scrollable">
+
+                <div class="modal-content">
+
+                    <div class="modal-header bg-primary text-white">
+
+                        <h5 class="modal-title">
+                            Edit Record
+                        </h5>
+
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal">
+                        </button>
+
+                    </div>
+                    <div class="modal-body">
+                        <div class="row">
+
+                            {% for col in db_columns %}
+
+                            <div class="col-md-4 mb-3">
+
+                                <label class="form-label">
+                                    {{ column_labels.get(col, col) }}
+                                </label>
+
+                                {% if col == 'process_status' %}
+
+                                <select class="form-select modal-field" data-column="{{ loop.index0 }}"
+                                    data-name="{{ col }}">
+                                    <option value="Not Start">Not Start</option>
+                                    <option value="Ongoing">Ongoing</option>
+                                    <option value="Close">Close</option>
+                                </select>
+                                {% elif col == 'process_reason' %}
+
+                                <select class="form-select modal-field" data-column="{{ loop.index0 }}"
+                                    data-name="{{ col }}">
+                                    <option value=""></option>
+                                    <option value="计划内移转，状态正常">计划内移转，状态正常</option>
+                                    <option value="被人为私自遮挡或移位">被人为私自遮挡或移位</option>
+                                    <option value="货物/设备遮挡">货物/设备遮挡</option>
+                                    <option value="人为故意破坏">人为故意破坏</option>
+                                    <option value="其它(请在Remark备注)">其它(请在Remark备注)</option>
+                                </select>
+                                {% elif col == 'process_remark' %}
+
+                                <textarea class="form-control modal-field" data-column="{{ loop.index0 }}"
+                                    data-name="process_remark" rows="3" maxlength="2000"
+                                    placeholder="Maximum 2000 characters" style="resize:none;">
+                                </textarea>
+
+                                {% else %}
+
+                                <input type="text" class="form-control modal-field readonly-field"
+                                    data-column="{{ loop.index0 }}" data-name="{{ col }}" readonly>
+
+                                {% endif %}
+
+                            </div>
+
+                            {% endfor %}
+
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+
+                            Cancel
+
+                        </button>
+
+                        <button type="button" id="btnModalSave" class="btn btn-primary">
+
+                            Update
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+        <script>
+            let table;
+            $(function () {
+
+                table = $('#dataTable').DataTable({
+                    ordering: true,
+                    searching: false,
+                    paging: false,
+                    info: false,
+                    lengthChange: false
+                });
+
+            });
+        </script>
+
+</body>
+
+</html>
