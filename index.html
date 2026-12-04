@@ -18,24 +18,31 @@
                 <svg viewBox="0 0 311.5 64.9" fill="none" xmlns="http://www.w3.org/2000/svg">
                     <polygon
                         points="4.6,14.6 19.2,14.6 28.2,42.3 28.3,42.3 35.9,14.6 50.8,14.6 59,42.3 59.2,42.3 67.5,14.6 81.3,14.6 65.6,58.8 52.1,58.8 42.9,29.4 42.7,29.4 34.5,58.8 20.8,58.8"
-                        fill="currentColor"></polygon>
-                    <rect x="84.2" y="3.5" width="14.5" height="11.1" fill="currentColor"></rect>
+                        fill="#116A8A"></polygon>
+
+                    <!-- Chữ I: giữ nguyên màu xanh lá -->
+                    <rect x="84.2" y="3.5" width="14.5" height="11.1" fill="#116A8A"></rect>
                     <rect x="84.2" y="14.6" width="14.5" height="44.2" fill="#A1CC56"></rect>
+
                     <path
                         d="M129.8 27.6C127.8 25.1 125.2 23.9 121.9 23.9C119.6 23.9 116.9 24.9 116.9 27.5C116.9 34.1 139.9 28.5 139.9 45.3C139.9 56.6 129 59.9 119.5 59.9C113.3 59.9 106.5 58.4 102.1 53.9L110.4 44.7C112.9 47.8 116 49.5 120 49.5C123.1 49.5 126.2 48.7 126.2 46.3C126.2 39.2 103.2 45.2 103.2 28.4C103.2 18 112.5 13.5 121.8 13.5C127.6 13.5 134.1 15 138.2 19.3L129.8 27.6Z"
-                        fill="currentColor"></path>
+                        fill="#116A8A"></path>
+
                     <path
                         d="M173.4 25.5H161.4V40.2C161.4 44.9 161.9 48.4 167.9 48.4C169.4 48.4 172.3 48.2 173.5 47.1V58.5C170.5 59.6 167.1 59.9 163.9 59.9C154.8 59.9 147.8 56.2 147.8 46.5V25.5H139.1V14.6H147.8V3.5H161.5V14.6H173.5V25.5H173.4Z"
-                        fill="currentColor"></path>
+                        fill="#116A8A"></path>
+
                     <path
                         d="M178.2 14.6H191.9V21.7H192.1C195 16.3 198.8 13.5 204.8 13.5C206.3 13.5 208.1 13.6 209.3 14V26.5C207.4 26 205.5 25.6 203.5 25.6C193.1 25.6 191.8 31.6 191.8 40.4V58.9H178.1V14.6H178.2Z"
-                        fill="currentColor"></path>
+                        fill="#116A8A"></path>
+
                     <path
                         d="M221.5 36.7C221.5 30.1 225.6 25.5 232.4 25.5C239.2 25.5 243.3 30.1 243.3 36.7C243.3 43.3 239.2 47.9 232.4 47.9C225.6 47.9 221.5 43.3 221.5 36.7ZM207.8 36.7C207.8 50.8 218.7 59.9 232.4 59.9C246.1 59.9 257 50.8 257 36.7C257 22.6 246.1 13.5 232.4 13.5C218.7 13.5 207.8 22.6 207.8 36.7Z"
-                        fill="currentColor"></path>
+                        fill="#116A8A"></path>
+
                     <path
                         d="M260.8 14.6H273.9V20.6H274.1C275.9 17.1 280.4 13.5 287 13.5C300.8 13.5 303.4 22.6 303.4 34.4V58.8H289.7V37.1C289.7 32 289.6 25.4 282.6 25.4C275.5 25.4 274.4 31 274.4 36.7V58.7H260.7V14.6H260.8Z"
-                        fill="currentColor"></path>
+                        fill="#116A8A"></path>
                 </svg>
             </div>
             <div class="dashboard-title" id="title">WVN????????????</div>
@@ -73,22 +80,22 @@
                         <div class="circle-label" id="camera-covered-label">???(?)</div>
                     </div>
                     <div class="circle-wrap">
-                        <div class="circle rotated clickable is-zero" id="camera-rotated"
+                        <div class="circle rotated clickable" id="camera-rotated"
                             onclick="openModal('camera', 'rotated')">0</div>
                         <div class="circle-label" id="camera-rotated-label">???(?)</div>
                     </div>
                     <div class="circle-wrap">
-                        <div class="circle black clickable is-zero" id="camera-black"
+                        <div class="circle black clickable" id="camera-black"
                             onclick="openModal('camera', 'black')">0</div>
                         <div class="circle-label" id="camera-black-label">???(?)</div>
                     </div>
                     <div class="circle-wrap">
-                        <div class="circle white clickable is-zero" id="camera-white"
+                        <div class="circle white clickable" id="camera-white"
                             onclick="openModal('camera', 'white')">0</div>
                         <div class="circle-label" id="camera-white-label">???(?)</div>
                     </div>
                     <div class="circle-wrap">
-                        <div class="circle picerr clickable is-zero" id="camera-picture_error"
+                        <div class="circle picerr clickable" id="camera-picture_error"
                             onclick="openModal('camera', 'picture_error')">0</div>
                         <div class="circle-label" id="camera-picture_error-label">???(?)</div>
                     </div>
@@ -286,7 +293,8 @@
                             onclick="setCameraFilter('rotated')"></button>
                         <button class="btn-filter" id="btn-filter-black" onclick="setCameraFilter('black')"></button>
                         <button class="btn-filter" id="btn-filter-white" onclick="setCameraFilter('white')"></button>
-                        <button class="btn-filter" id="btn-filter-picture_error" onclick="setCameraFilter('picture_error')"></button>
+                        <button class="btn-filter" id="btn-filter-picture_error"
+                            onclick="setCameraFilter('picture_error')"></button>
                     </div>
                     <div id="modal-table-container"></div>
                 </div>
@@ -379,7 +387,7 @@
         let GLOBAL_CONTACTS_DATA = [];
         let CAMERA_FILTER = null;          // null = hi?n th? t?t c?
 
-        const CAMERA_FILTERS = ['offline', 'covered', 'rotated', 'black', 'white','picture_error'];
+        const CAMERA_FILTERS = ['offline', 'covered', 'rotated', 'black', 'white', 'picture_error'];
         let CAMERA_COUNTS = { offline: null, covered: null, rotated: null, black: null, white: null, picture_error: null, exception: null };
 
         // Lo?i detail g?i lên server theo nút dang ch?n (m?i lo?i là 1 SQL trong config.json)
@@ -1158,6 +1166,7 @@
                 nvr_ip: nvrIp,
                 nvr_cameraid: nvr_cameraid,
                 ipaddress: ipaddress,
+                name: row[3],
                 remark: newValue || null
             };
 
