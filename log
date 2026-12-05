@@ -1,53 +1,31 @@
-Mình đã làm hàm tạo tiêu đề tự có sẵn chữ mặc định cho ba ngôn ngữ, không cần các khóa trong `languages.js` nữa. Mình chạy thử hàm này bằng Node với cả ba ngôn ngữ và từng loại lỗi (đạt), chưa chạy trong dashboard thật.
-
-## Thay hàm `detailTitle` bằng bản này
-
-Hàm này thay cho bản ở câu trước. Ba chỗ gọi nó (`openModal()`, `setCameraFilter()`, `setLanguage()`) giữ nguyên như hướng dẫn trước.
+Mình thêm xử lý phím ESC để đóng popup chi tiết (`index.html`), chưa chạy thử trên dashboard. Bạn dán đoạn này vào thẻ `<script>` chính, ngay trước dòng cuối `document.addEventListener('DOMContentLoaded', ...)`:
 
 ```js
-// Tiêu đề mặc định của popup chi tiết camera (không phụ thuộc languages.js).
-// Muốn đổi tên hiển thị thì sửa chữ ngay ở đây.
-const DETAIL_TITLES = {
-    zh: { base: '异常详情', all: '摄像头异常', exception: '例外', offline: '离线', covered: '遮挡',
-          rotated: '角度偏移', black: '黑屏', white: '白屏', picerr: '画面异常' },
-    vi: { base: 'Chi tiết bất thường', all: 'Camera bất thường', exception: 'Ngoại lệ', offline: 'Ngoại tuyến',
-          covered: 'Bị che', rotated: 'Bị xoay lệch', black: 'Màn hình đen', white: 'Màn hình trắng', picerr: 'Lỗi hình ảnh' },
-    en: { base: 'Abnormal detail', all: 'Camera problems', exception: 'Exception', offline: 'Offline',
-          covered: 'Covered', rotated: 'Moved', black: 'Black screen', white: 'White screen', picerr: 'Picture error' }
-};
+// ESC: đóng popup nằm trên cùng, mỗi lần nhấn một lớp (form sửa -> hộp đăng nhập -> popup chi tiết)
+document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    const isOpen = id => {
+        const el = document.getElementById(id);
+        return !!el && el.classList.contains('active');
+    };
 
-function detailTitle(type) {
-    const dict = window.i18n[CURRENT_LANG] || {};
-    const D = DETAIL_TITLES[CURRENT_LANG] || DETAIL_TITLES.en;
+    // Layout camera và popup xử lý camera offline đã có phím ESC riêng -> để chúng tự đóng,
+    // tránh đóng luôn cả popup chi tiết bên dưới
+    if (isOpen('lay-overlay') || isOpen('pr-overlay')) return;
 
-    // Popup camera và Ngoại lệ: tiêu đề theo loại lỗi đang xem, dùng chữ mặc định ở trên
-    if (type === 'camera' || type === 'camera_exception') {
-        const name = type === 'camera_exception'
-            ? D.exception
-            : (CAMERA_FILTERS.includes(CAMERA_FILTER)
-                ? (D[CAMERA_FILTER] || dict['camera_filter_' + CAMERA_FILTER] || CAMERA_FILTER)
-                : D.all);
-        return `${name} - ${D.base}`;
-    }
-
-    // Các popup khác (NVR, nhận diện khuôn mặt, ...): giữ cách cũ, lấy từ languages.js
-    const requestType = (type === 'camera_exception') ? 'cameraexception' : type;
-    return `${dict[type] || dict[requestType] || type} - ${dict.abnormal_detail || D.base}`;
-}
+    if (isOpen('edit-overlay')) { closeEditModal(); return; }    // form sửa ghi chú
+    if (isOpen('login-overlay')) { closeLoginModal(); return; }  // hộp đăng nhập
+    if (isOpen('overlay')) closeModal();                         // popup chi tiết (kể cả danh bạ IT)
+}, true);   // true = chạy trước các trình xử lý ESC khác để nhận đúng trạng thái đang mở
 ```
 
-## Kết quả (ngôn ngữ VN)
+## Cách hoạt động
 
-| Đang xem | Tiêu đề |
-|---|---|
-| Ô Ngoại tuyến | Ngoại tuyến - Chi tiết bất thường |
-| Ô Bị che | Bị che - Chi tiết bất thường |
-| Bị xoay lệch / Màn hình đen / Màn hình trắng | tương tự theo từng loại |
-| Lỗi hình ảnh | Lỗi hình ảnh - Chi tiết bất thường |
-| Ô Ngoại lệ | Ngoại lệ - Chi tiết bất thường |
-| Camera, không lọc loại nào | Camera bất thường - Chi tiết bất thường |
-| Các popup khác (NVR, ...) | Lấy từ `languages.js` như cũ |
+- Nhấn ESC khi chỉ có popup chi tiết mở thì nó đóng, và chạy đúng `closeModal()` nên bộ lọc, trạng thái đăng nhập và thanh công cụ trên cùng được trả về như khi bấm nút ✕.
+- Nếu đang có form sửa hoặc hộp đăng nhập mở chồng lên, ESC đóng lớp trên cùng trước, nhấn thêm lần nữa mới đóng popup chi tiết.
+- Nếu đang mở layout camera (từ nút 📍 hoặc nút layout) hoặc popup xử lý, ESC chỉ đóng layout hoặc popup đó nhờ phím ESC riêng của chúng, popup chi tiết phía sau vẫn mở.
+- Popup Danh bạ IT cũng dùng chung lớp `#overlay` nên cũng đóng được bằng ESC.
 
-Bấm đổi giữa các nút lọc thì tiêu đề đổi theo, đổi ngôn ngữ cũng cập nhật ngay. Với bản tiếng Trung (CN), `遮挡` kèm `异常详情` là chữ mình tự chọn nên bạn kiểm tra xem đúng cách gọi của công ty chưa.
+## Một lỗi cần kiểm tra trong file của bạn
 
-Nếu sau này bạn thêm nút lọc "Lỗi hình ảnh" với khóa khác `picerr`, đổi khóa tương ứng trong `DETAIL_TITLES` và đưa khóa đó vào mảng `CAMERA_FILTERS`.
+Hàm `closeModal()` trong `index.html` bạn gửi đang gọi `setLogin()`, nhưng trong file đó mình chỉ thấy hàm `resetLogin()`, không thấy `setLogin`. Nếu `quick_link.js` cũng không định nghĩa `setLogin`, dòng này báo `ReferenceError` trong console và các dòng sau nó (kể cả `NO_EDIT = false;`) sẽ không chạy, cả khi bấm ✕ lẫn khi nhấn ESC. Bạn mở F12, tab Console, đóng popup một lần để kiểm tra. Nếu có lỗi đó thì đổi `setLogin();` thành `resetLogin();`.
