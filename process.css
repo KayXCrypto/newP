@@ -2,14 +2,25 @@
 
 /* ── Biểu đồ mini: góc trên phải của .card-camera (.card đã là position: relative) ── */
 .pr-mini {
-    position: absolute;
-    top: 2px;
-    right: 5px;
-    width: clamp(150px, 30%, 200px);
-    padding: 2px 4px;
-    border: 1px solid #2e2e2e;
-    border-radius: 4px;
-    background: rgba(255,255,255,0.03);
+  position: absolute;
+  top: 2px;
+  right: 5px;
+  width: clamp(150px, 30%, 200px);
+  padding: 2px 4px;
+  border: 1px solid #2e2e2e;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.03);
+  cursor: pointer;
+  user-select: none;
+  z-index: 5;
+  transition: border-color 0.15s, background 0.15s;
+
+  /* Ẩn cho tới khi process.js xếp xong vị trí (thêm class pr-ready) -> không bị nhảy từ dưới lên */
+  visibility: hidden;
+}
+
+.pr-mini.pr-ready {
+  visibility: visible;
 }
 
 .pr-mini:hover {
@@ -86,15 +97,22 @@
   height: 92vh;
 }
 
-.card-camera {
-    position: relative;
+.pr-frame {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: #fff;
 }
 
-.top-tools{
-    position:absolute;
-    top:10px;
-    right:10px;
-    display:flex;
-    gap:8px;
-    z-index:20;
+.card-camera {
+  position: relative;
+}
+
+.top-tools {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  gap: 8px;
+  z-index: 20;
 }
