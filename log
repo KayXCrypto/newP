@@ -1,60 +1,52 @@
-/* =========================================
-   ĐỒNG NHẤT HIỆU ỨNG NHÁY CAMERA BẤT THƯỜNG
-   Tất cả số lượng > 0 sử dụng pulse-ring
-========================================= */
+Mình đổi tiêu đề popup chi tiết camera theo từng trường hợp lỗi. Phần này nằm trong `index.html` (file có chữ Trung bị lỗi mã hóa nên mình không dựng lại cả file), bạn sửa 4 chỗ dưới đây. Mình chưa chạy thử trên dashboard.
 
-/* Tắt các animation cũ */
-.card-camera .circle::before {
-    animation: none !important;
+Ví dụ tiêu đề sau khi sửa (nội dung chữ lấy từ chính tên các nút lọc, nên đúng theo ngôn ngữ đang chọn): bấm ô **Bị che** thì tiêu đề là `Bị che - Chi tiết bất thường`. Tương tự cho Ngoại tuyến, Bị xoay lệch, Màn hình đen, Màn hình trắng. Khi bấm các nút lọc trong popup, tiêu đề đổi theo ngay. Khi bỏ lọc (xem tất cả) thì giữ tiêu đề chung như cũ.
+
+## 1. Thêm hàm này (cạnh `cameraDetailType()`)
+
+```js
+// Tiêu đề popup chi tiết: camera đang lọc theo loại lỗi nào thì ghi tên loại lỗi đó
+function detailTitle(type) {
+    const dict = window.i18n[CURRENT_LANG];
+    const requestType = (type === 'camera_exception') ? 'cameraexception' : type;
+    let base = dict[type] || dict[requestType] || type;
+
+    if (type === 'camera' && CAMERA_FILTERS.includes(CAMERA_FILTER)) {
+        base = dict['camera_filter_' + CAMERA_FILTER] || base;   // dùng đúng tên nút lọc: Ngoại tuyến / Bị che / ...
+    }
+    return `${base} - ${dict.abnormal_detail}`;
 }
+```
 
-/* Mọi camera bất thường có số lượng > 0 */
-.card-camera .circle.abnormal:not(.is-zero)::after,
-.card-camera .circle.covered:not(.is-zero)::after,
-.card-camera .circle.exception:not(.is-zero)::after,
-.card-camera .circle.rotated:not(.is-zero)::after,
-.card-camera .circle.black:not(.is-zero)::after,
-.card-camera .circle.white:not(.is-zero)::after,
-.card-camera .circle.picerr:not(.is-zero)::after {
-    content: '';
-    position: absolute;
+## 2. `openModal()`
 
-    /* Chỉ bao quanh icon hình tròn */
-    width: 25px;
-    height: 25px;
+Thay hai dòng tính `titleKey` và gán tiêu đề:
+```js
+const titleKey = dict[type] || dict[requestType] || type;
+document.getElementById('modal-title').textContent = `${titleKey} - ${dict.abnormal_detail}`;
+```
+bằng một dòng:
+```js
+document.getElementById('modal-title').textContent = detailTitle(type);
+```
+Nếu `requestType` không còn được dùng ở chỗ khác trong hàm thì giữ nguyên, nó vẫn cần cho lệnh gọi dữ liệu bên dưới.
 
-    left: 0;
-    top: 0;
+## 3. `setCameraFilter()`
 
-    border-radius: 50%;
-    border: 2px solid rgba(220, 50, 50, 0.65);
+Thêm một dòng ngay sau `applyCameraFilterLabels();`:
+```js
+document.getElementById('modal-title').textContent = detailTitle('camera');
+```
 
-    animation: pulse-ring 2s infinite !important;
-    pointer-events: none;
-}
+## 4. `setLanguage()` (phần vẽ lại popup khi đổi ngôn ngữ)
 
-/* Số lượng > 0: màu đỏ */
-.card-camera .circle.abnormal:not(.is-zero),
-.card-camera .circle.covered:not(.is-zero),
-.card-camera .circle.exception:not(.is-zero),
-.card-camera .circle.rotated:not(.is-zero),
-.card-camera .circle.black:not(.is-zero),
-.card-camera .circle.white:not(.is-zero),
-.card-camera .circle.picerr:not(.is-zero) {
-    color: #ff4d4f !important;
-}
+Trong nhánh `if (!isSub) { ... }`, thay dòng gán `modal-title` bằng:
+```js
+document.getElementById('modal-title').textContent = detailTitle(CURRENT_TYPE);
+```
 
-/* Số lượng = 0: không nháy */
-.card-camera .circle.is-zero::after {
-    display: none !important;
-}
+## Lưu ý
 
-.card-camera .circle.is-zero::before {
-    animation: none !important;
-}
-
-.card-camera .circle.is-zero {
-    color: #fff !important;
-    pointer-events: none;
-    cursor: default;
-}
+- Các khóa ngôn ngữ `camera_filter_offline`, `camera_filter_covered`, `camera_filter_rotated`, `camera_filter_black`, `camera_filter_white` đã có sẵn vì nút lọc đang dùng chúng, nên không cần sửa `languages.js`.
+- Nếu muốn cụm "Camera" đứng trước (ví dụ `Camera - Bị che - Chi tiết bất thường`), cho mình biết khóa ngôn ngữ nào đang chứa chữ "Camera" trung tính, vì khóa `camera` hiện là "摄像头离线数量" (tiêu đề ô, nghĩa là "số camera ngoại tuyến") nên không hợp để ghép với loại lỗi khác.
+- Camera "Lỗi hình ảnh" chưa có nút lọc trong `index.html` bạn gửi, nên chưa có tiêu đề riêng. Khi bạn thêm nút lọc đó (và khóa `camera_filter_picerr`), chỉ cần đưa `'picerr'` vào mảng `CAMERA_FILTERS`, hàm trên sẽ tự dùng.
