@@ -54,6 +54,43 @@
     }
 
     /* ───────────── Biểu đồ mini ở góc phải ô camera ───────────── */
+
+    // Nơi đặt biểu đồ: trong .top-tools nếu đã có (do quick_link.js tạo), chưa có thì đặt tạm ở card
+    function miniParent() {
+        var card = document.querySelector('.card-camera');
+        if (!card) return null;
+        return card.querySelector('.top-tools') || card;
+    }
+
+    function placeMini() {
+        if (!el.mini) return;
+        var p = miniParent();
+        if (p && el.mini.parentNode !== p) p.appendChild(el.mini);
+    }
+
+    // Biểu đồ được ẩn (visibility:hidden) cho đến khi mọi thứ đã vào đúng chỗ -> không còn thấy nó
+    // xuất hiện ở đáy ô camera rồi mới nhảy lên góc.
+    function revealMini() {
+        placeMini();
+        requestAnimationFrame(function () {
+            requestAnimationFrame(function () {
+                placeMini();
+                if (el.mini) el.mini.classList.add('pr-ready');
+            });
+        });
+    }
+
+    // Đợi trang tải xong và .top-tools xuất hiện (tối đa 800 ms) rồi mới hiện
+    function waitAndReveal() {
+        var t0 = Date.now();
+        (function tick() {
+            var card = document.querySelector('.card-camera');
+            var ready = document.readyState === 'complete' && card && card.querySelector('.top-tools');
+            if (ready || Date.now() - t0 > 800) { revealMini(); return; }
+            setTimeout(tick, 50);
+        })();
+    }
+
     function buildMini() {
         var card = document.querySelector('.card-camera');
         if (!card || $('pr-mini')) return;
@@ -75,15 +112,11 @@
             var t = e.target.closest('[data-status]');
             openPopup(t ? t.dataset.status : 'all');
         });
-        var topTools = card.querySelector('.top-tools');
 
-        if (topTools) {
-            topTools.appendChild(box);
-        } else {
-            card.appendChild(box);
-        }
         el.mini = box;
+        (miniParent() || card).appendChild(box);   // đang ẩn nên chưa nhìn thấy
         renderMini();
+        waitAndReveal();
     }
 
     function renderMini() {
@@ -154,46 +187,30 @@
     }
 
     function openPopup(key) {
-
         build();
-
         clearTimeout(closeTimer);
 
         var topTools = document.querySelector('.top-tools');
-        if (topTools) {
-            topTools.style.display = 'none';
-        }
+        if (topTools) topTools.style.display = 'none';
 
         var s = statusByKey(key);
-
         el.title.textContent = T().popupTitle;
-
-        el.frame.src = flaskUrl(s ? s.value : 'all');
-
+        el.frame.src = flaskUrl(s ? s.value : 'all');   // nạp lại mỗi lần mở để có dữ liệu mới
         el.overlay.classList.add('active');
     }
 
     function closePopup() {
+        if (!built) return;
+        el.overlay.classList.remove('active');
 
-    if (!built) return;
+        var topTools = document.querySelector('.top-tools');
+        if (topTools) topTools.style.display = 'flex';
 
-    el.overlay.classList.remove('active');
-
-    var topTools = document.querySelector('.top-tools');
-    if (topTools) {
-        topTools.style.display = 'flex';
+        // Báo trang Flask đăng xuất (giống popup camera: đóng là đăng xuất), rồi dọn iframe
+        try { el.frame.contentWindow.postMessage({ type: 'logout' }, '*'); } catch (e) { /* bỏ qua */ }
+        closeTimer = setTimeout(function () { el.frame.src = 'about:blank'; }, 600);
+        refreshCounts();
     }
-
-    try {
-        el.frame.contentWindow.postMessage({ type: 'logout' }, '*');
-    } catch (e) { }
-
-    closeTimer = setTimeout(function () {
-        el.frame.src = 'about:blank';
-    }, 600);
-
-    refreshCounts();
-}
 
     /* ───────────── Khởi tạo / API công khai ───────────── */
     function setLang(l) {
