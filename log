@@ -1,52 +1,53 @@
-Mình đổi tiêu đề popup chi tiết camera theo từng trường hợp lỗi. Phần này nằm trong `index.html` (file có chữ Trung bị lỗi mã hóa nên mình không dựng lại cả file), bạn sửa 4 chỗ dưới đây. Mình chưa chạy thử trên dashboard.
+Mình đã làm hàm tạo tiêu đề tự có sẵn chữ mặc định cho ba ngôn ngữ, không cần các khóa trong `languages.js` nữa. Mình chạy thử hàm này bằng Node với cả ba ngôn ngữ và từng loại lỗi (đạt), chưa chạy trong dashboard thật.
 
-Ví dụ tiêu đề sau khi sửa (nội dung chữ lấy từ chính tên các nút lọc, nên đúng theo ngôn ngữ đang chọn): bấm ô **Bị che** thì tiêu đề là `Bị che - Chi tiết bất thường`. Tương tự cho Ngoại tuyến, Bị xoay lệch, Màn hình đen, Màn hình trắng. Khi bấm các nút lọc trong popup, tiêu đề đổi theo ngay. Khi bỏ lọc (xem tất cả) thì giữ tiêu đề chung như cũ.
+## Thay hàm `detailTitle` bằng bản này
 
-## 1. Thêm hàm này (cạnh `cameraDetailType()`)
+Hàm này thay cho bản ở câu trước. Ba chỗ gọi nó (`openModal()`, `setCameraFilter()`, `setLanguage()`) giữ nguyên như hướng dẫn trước.
 
 ```js
-// Tiêu đề popup chi tiết: camera đang lọc theo loại lỗi nào thì ghi tên loại lỗi đó
-function detailTitle(type) {
-    const dict = window.i18n[CURRENT_LANG];
-    const requestType = (type === 'camera_exception') ? 'cameraexception' : type;
-    let base = dict[type] || dict[requestType] || type;
+// Tiêu đề mặc định của popup chi tiết camera (không phụ thuộc languages.js).
+// Muốn đổi tên hiển thị thì sửa chữ ngay ở đây.
+const DETAIL_TITLES = {
+    zh: { base: '异常详情', all: '摄像头异常', exception: '例外', offline: '离线', covered: '遮挡',
+          rotated: '角度偏移', black: '黑屏', white: '白屏', picerr: '画面异常' },
+    vi: { base: 'Chi tiết bất thường', all: 'Camera bất thường', exception: 'Ngoại lệ', offline: 'Ngoại tuyến',
+          covered: 'Bị che', rotated: 'Bị xoay lệch', black: 'Màn hình đen', white: 'Màn hình trắng', picerr: 'Lỗi hình ảnh' },
+    en: { base: 'Abnormal detail', all: 'Camera problems', exception: 'Exception', offline: 'Offline',
+          covered: 'Covered', rotated: 'Moved', black: 'Black screen', white: 'White screen', picerr: 'Picture error' }
+};
 
-    if (type === 'camera' && CAMERA_FILTERS.includes(CAMERA_FILTER)) {
-        base = dict['camera_filter_' + CAMERA_FILTER] || base;   // dùng đúng tên nút lọc: Ngoại tuyến / Bị che / ...
+function detailTitle(type) {
+    const dict = window.i18n[CURRENT_LANG] || {};
+    const D = DETAIL_TITLES[CURRENT_LANG] || DETAIL_TITLES.en;
+
+    // Popup camera và Ngoại lệ: tiêu đề theo loại lỗi đang xem, dùng chữ mặc định ở trên
+    if (type === 'camera' || type === 'camera_exception') {
+        const name = type === 'camera_exception'
+            ? D.exception
+            : (CAMERA_FILTERS.includes(CAMERA_FILTER)
+                ? (D[CAMERA_FILTER] || dict['camera_filter_' + CAMERA_FILTER] || CAMERA_FILTER)
+                : D.all);
+        return `${name} - ${D.base}`;
     }
-    return `${base} - ${dict.abnormal_detail}`;
+
+    // Các popup khác (NVR, nhận diện khuôn mặt, ...): giữ cách cũ, lấy từ languages.js
+    const requestType = (type === 'camera_exception') ? 'cameraexception' : type;
+    return `${dict[type] || dict[requestType] || type} - ${dict.abnormal_detail || D.base}`;
 }
 ```
 
-## 2. `openModal()`
+## Kết quả (ngôn ngữ VN)
 
-Thay hai dòng tính `titleKey` và gán tiêu đề:
-```js
-const titleKey = dict[type] || dict[requestType] || type;
-document.getElementById('modal-title').textContent = `${titleKey} - ${dict.abnormal_detail}`;
-```
-bằng một dòng:
-```js
-document.getElementById('modal-title').textContent = detailTitle(type);
-```
-Nếu `requestType` không còn được dùng ở chỗ khác trong hàm thì giữ nguyên, nó vẫn cần cho lệnh gọi dữ liệu bên dưới.
+| Đang xem | Tiêu đề |
+|---|---|
+| Ô Ngoại tuyến | Ngoại tuyến - Chi tiết bất thường |
+| Ô Bị che | Bị che - Chi tiết bất thường |
+| Bị xoay lệch / Màn hình đen / Màn hình trắng | tương tự theo từng loại |
+| Lỗi hình ảnh | Lỗi hình ảnh - Chi tiết bất thường |
+| Ô Ngoại lệ | Ngoại lệ - Chi tiết bất thường |
+| Camera, không lọc loại nào | Camera bất thường - Chi tiết bất thường |
+| Các popup khác (NVR, ...) | Lấy từ `languages.js` như cũ |
 
-## 3. `setCameraFilter()`
+Bấm đổi giữa các nút lọc thì tiêu đề đổi theo, đổi ngôn ngữ cũng cập nhật ngay. Với bản tiếng Trung (CN), `遮挡` kèm `异常详情` là chữ mình tự chọn nên bạn kiểm tra xem đúng cách gọi của công ty chưa.
 
-Thêm một dòng ngay sau `applyCameraFilterLabels();`:
-```js
-document.getElementById('modal-title').textContent = detailTitle('camera');
-```
-
-## 4. `setLanguage()` (phần vẽ lại popup khi đổi ngôn ngữ)
-
-Trong nhánh `if (!isSub) { ... }`, thay dòng gán `modal-title` bằng:
-```js
-document.getElementById('modal-title').textContent = detailTitle(CURRENT_TYPE);
-```
-
-## Lưu ý
-
-- Các khóa ngôn ngữ `camera_filter_offline`, `camera_filter_covered`, `camera_filter_rotated`, `camera_filter_black`, `camera_filter_white` đã có sẵn vì nút lọc đang dùng chúng, nên không cần sửa `languages.js`.
-- Nếu muốn cụm "Camera" đứng trước (ví dụ `Camera - Bị che - Chi tiết bất thường`), cho mình biết khóa ngôn ngữ nào đang chứa chữ "Camera" trung tính, vì khóa `camera` hiện là "摄像头离线数量" (tiêu đề ô, nghĩa là "số camera ngoại tuyến") nên không hợp để ghép với loại lỗi khác.
-- Camera "Lỗi hình ảnh" chưa có nút lọc trong `index.html` bạn gửi, nên chưa có tiêu đề riêng. Khi bạn thêm nút lọc đó (và khóa `camera_filter_picerr`), chỉ cần đưa `'picerr'` vào mảng `CAMERA_FILTERS`, hàm trên sẽ tự dùng.
+Nếu sau này bạn thêm nút lọc "Lỗi hình ảnh" với khóa khác `picerr`, đổi khóa tương ứng trong `DETAIL_TITLES` và đưa khóa đó vào mảng `CAMERA_FILTERS`.
