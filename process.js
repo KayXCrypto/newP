@@ -37,6 +37,15 @@
     try { lang = localStorage.getItem('lang') || 'zh'; } catch (e) { /* bỏ qua */ }
 
     var counts = { not_start: 0, ongoing: 0, close: 0 };
+    // Số liệu lần trước (lưu trong trình duyệt) để vẽ biểu đồ ngay khi tải trang, không phải chờ MQTT
+    try {
+        var cached = JSON.parse(localStorage.getItem('pr_counts') || 'null');
+        if (cached) counts = {
+            not_start: Number(cached.not_start) || 0,
+            ongoing: Number(cached.ongoing) || 0,
+            close: Number(cached.close) || 0
+        };
+    } catch (e) { /* bỏ qua */ }
     var built = false, closeTimer = null;
     var el = {};
 
@@ -68,27 +77,31 @@
         if (p && el.mini.parentNode !== p) p.appendChild(el.mini);
     }
 
-    // Biểu đồ được ẩn (visibility:hidden) cho đến khi mọi thứ đã vào đúng chỗ -> không còn thấy nó
-    // xuất hiện ở đáy ô camera rồi mới nhảy lên góc.
+    // Biểu đồ được ẩn (visibility:hidden) cho tới khi vào đúng chỗ -> không thấy nó nhảy vị trí.
+    // Hiện NGAY khi .top-tools đã có; nếu chưa có thì chờ nó xuất hiện (tối đa 300 ms), không chờ tải xong trang.
     function revealMini() {
         placeMini();
-        requestAnimationFrame(function () {
-            requestAnimationFrame(function () {
-                placeMini();
-                if (el.mini) el.mini.classList.add('pr-ready');
-            });
-        });
+        if (el.mini) el.mini.classList.add('pr-ready');
     }
 
-    // Đợi trang tải xong và .top-tools xuất hiện (tối đa 800 ms) rồi mới hiện
     function waitAndReveal() {
-        var t0 = Date.now();
-        (function tick() {
-            var card = document.querySelector('.card-camera');
-            var ready = document.readyState === 'complete' && card && card.querySelector('.top-tools');
-            if (ready || Date.now() - t0 > 800) { revealMini(); return; }
-            setTimeout(tick, 50);
-        })();
+        var card = document.querySelector('.card-camera');
+        if (!card || card.querySelector('.top-tools')) { revealMini(); return; }
+
+        var done = false, mo = null;
+        function finish() {
+            if (done) return;
+            done = true;
+            if (mo) mo.disconnect();
+            revealMini();
+        }
+        if (window.MutationObserver) {
+            mo = new MutationObserver(function () {
+                if (card.querySelector('.top-tools')) finish();
+            });
+            mo.observe(card, { childList: true, subtree: true });
+        }
+        setTimeout(finish, 300);
     }
 
     function buildMini() {
@@ -140,6 +153,7 @@
             ongoing: Number(c.ongoing) || 0,
             close: Number(c.close) || 0
         };
+        try { localStorage.setItem('pr_counts', JSON.stringify(counts)); } catch (e) { /* bỏ qua */ }
         renderMini();
     }
 
